@@ -25,7 +25,6 @@ import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.outlined.Verified
@@ -49,26 +48,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.devekene.zapapply.R
 import com.devekene.zapapply.domain.model.ContactInfo
-import com.devekene.zapapply.ui.components.AiDemoNoticeBanner
+import com.devekene.zapapply.domain.util.DocumentTextExtractor
+import com.devekene.zapapply.domain.util.ExtractedDocument
 import com.devekene.zapapply.ui.components.AppFooter
 import com.devekene.zapapply.ui.components.ZapCard
-import com.devekene.zapapply.ui.state.AuthMode
-import com.devekene.zapapply.ui.state.MainTab
+import com.devekene.zapapply.ui.state.AppDestination
 import com.devekene.zapapply.ui.state.MasterProfileUiState
-import com.devekene.zapapply.ui.theme.Amber100
-import com.devekene.zapapply.ui.theme.Amber50
-import com.devekene.zapapply.ui.theme.Amber700
 import com.devekene.zapapply.ui.theme.Emerald100
 import com.devekene.zapapply.ui.theme.Emerald50
 import com.devekene.zapapply.ui.theme.Emerald600
@@ -79,18 +77,18 @@ import com.devekene.zapapply.ui.theme.Indigo700
 import com.devekene.zapapply.ui.theme.PureWhite
 import com.devekene.zapapply.ui.theme.Rose600
 import com.devekene.zapapply.ui.theme.Slate200
-import com.devekene.zapapply.ui.theme.Slate50
 import com.devekene.zapapply.ui.theme.Slate600
 import com.devekene.zapapply.ui.theme.Slate900
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileScreen(
-    isAuthenticated: Boolean,
-    isDemoAiMode: Boolean,
     profileState: MasterProfileUiState,
-    onOpenAuth: (AuthMode) -> Unit,
-    onImportUri: (android.net.Uri) -> Unit,
+    onImportDocument: (ExtractedDocument) -> Unit,
+    onImportError: (String) -> Unit,
     onImportRawText: (String) -> Unit,
     onLoadSampleCv: () -> Unit,
     onRemoveCvAttachment: () -> Unit,
@@ -98,10 +96,12 @@ fun ProfileScreen(
     onUpdateContact: (ContactInfo) -> Unit,
     onUpdateSummary: (String) -> Unit,
     onExploreMatchingRoles: () -> Unit,
-    onSelectTab: (MainTab) -> Unit,
+    onSelectDestination: (AppDestination) -> Unit,
     onOpenMembership: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var showPasteModal by remember { mutableStateOf(false) }
     var showEditContactModal by remember { mutableStateOf(false) }
     var showEditSummaryModal by remember { mutableStateOf(false) }
@@ -110,7 +110,15 @@ fun ProfileScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            onImportUri(uri)
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    DocumentTextExtractor.extractFromUri(context, uri)
+                }
+                res.fold(
+                    onSuccess = onImportDocument,
+                    onFailure = { err -> onImportError(err.localizedMessage ?: "Could not read selected file.") }
+                )
+            }
         }
     }
 
@@ -134,11 +142,6 @@ fun ProfileScreen(
             modifier = Modifier.widthIn(max = 720.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            if (isDemoAiMode) {
-                AiDemoNoticeBanner()
-            }
-
-            // Header Card with Hero Visual
             ZapCard {
                 Text(
                     text = "Master Candidate Profile & CV Vault",
@@ -167,78 +170,12 @@ fun ProfileScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Strict CV Upload Gating Banner when logged out
-                if (!isAuthenticated) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Amber50,
-                        border = BorderStroke(1.dp, Amber100),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("cv_upload_lock_banner")
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Lock,
-                                    contentDescription = "Login required",
-                                    tint = Amber700,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Login Required to Upload CV",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = Amber700
-                                )
-                            }
-                            Text(
-                                text = "Create a free account or log in to securely upload CVs, paste resume text, and store your Master Profile.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Slate900,
-                                modifier = Modifier.padding(top = 4.dp, bottom = 10.dp)
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = { onOpenAuth(AuthMode.LOGIN) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Indigo600),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("lock_banner_login_button")
-                                ) {
-                                    Text("Log In")
-                                }
-                                OutlinedButton(
-                                    onClick = { onOpenAuth(AuthMode.SIGNUP) },
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("lock_banner_signup_button")
-                                ) {
-                                    Text("Sign Up Free")
-                                }
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                }
-
-                // Upload & Paste Controls
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Button(
-                        onClick = {
-                            if (!isAuthenticated) {
-                                onOpenAuth(AuthMode.LOGIN)
-                            } else {
-                                filePickerLauncher.launch(supportedMimeTypes)
-                            }
-                        },
+                        onClick = { filePickerLauncher.launch(supportedMimeTypes) },
                         enabled = !profileState.isParsing,
                         colors = ButtonDefaults.buttonColors(containerColor = Indigo600),
                         shape = RoundedCornerShape(12.dp),
@@ -253,13 +190,7 @@ fun ProfileScreen(
                     }
 
                     OutlinedButton(
-                        onClick = {
-                            if (!isAuthenticated) {
-                                onOpenAuth(AuthMode.LOGIN)
-                            } else {
-                                showPasteModal = true
-                            }
-                        },
+                        onClick = { showPasteModal = true },
                         enabled = !profileState.isParsing,
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, Slate200),
@@ -293,7 +224,7 @@ fun ProfileScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text("Extracting structured ResumeData...", style = MaterialTheme.typography.bodySmall, color = Indigo600)
+                        Text("Extracting structured ResumeData with Gemini...", style = MaterialTheme.typography.bodySmall, color = Indigo600)
                     }
                 }
 
@@ -307,7 +238,6 @@ fun ProfileScreen(
                 }
             }
 
-            // Attached CV Metadata Card
             profileState.attachment?.let { meta ->
                 ZapCard {
                     Row(
@@ -334,10 +264,7 @@ fun ProfileScreen(
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
-                            onClick = {
-                                if (!isAuthenticated) onOpenAuth(AuthMode.LOGIN)
-                                else filePickerLauncher.launch(supportedMimeTypes)
-                            },
+                            onClick = { filePickerLauncher.launch(supportedMimeTypes) },
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f).height(44.dp)
                         ) {
@@ -354,7 +281,6 @@ fun ProfileScreen(
                 }
             }
 
-            // Verified Experience Badge + Explore Matching Roles CTA
             if (profileState.resumeData.experience.isNotEmpty()) {
                 ZapCard(
                     containerColor = Emerald50,
@@ -399,11 +325,9 @@ fun ProfileScreen(
                 }
             }
 
-            // Structured Master Profile Sections
             if (profileState.hasProfileData) {
                 val resume = profileState.resumeData
 
-                // Contact Block
                 ZapCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -418,7 +342,6 @@ fun ProfileScreen(
                     Text(resume.contact.formattedHeaderBlock(), style = MaterialTheme.typography.bodyMedium, color = Slate600)
                 }
 
-                // Summary & Strengths
                 ZapCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -439,7 +362,6 @@ fun ProfileScreen(
                     }
                 }
 
-                // Experience Timeline
                 ZapCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.WorkHistory, contentDescription = null, tint = Indigo600)
@@ -466,7 +388,6 @@ fun ProfileScreen(
                     }
                 }
 
-                // Skills Matrix
                 ZapCard {
                     Text("Skills & Certifications", style = MaterialTheme.typography.titleMedium, color = Slate900)
                     Spacer(modifier = Modifier.height(8.dp))
@@ -476,7 +397,6 @@ fun ProfileScreen(
                     SkillGroupRow("Certifications", resume.skills.certifications)
                 }
 
-                // Education & Projects
                 if (resume.education.isNotEmpty() || resume.projects.isNotEmpty()) {
                     ZapCard {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -521,7 +441,7 @@ fun ProfileScreen(
                 }
             }
 
-            AppFooter(onSelectTab = onSelectTab, onOpenMembership = onOpenMembership)
+            AppFooter(onSelectDestination = onSelectDestination, onOpenMembership = onOpenMembership)
         }
     }
 

@@ -57,13 +57,12 @@ import com.devekene.zapapply.domain.model.RecruitmentAgency
 import com.devekene.zapapply.domain.model.ResumeData
 import com.devekene.zapapply.domain.model.VerifiedExperience
 import com.devekene.zapapply.domain.model.WorkMode
-import com.devekene.zapapply.ui.components.AiDemoNoticeBanner
 import com.devekene.zapapply.ui.components.AppFooter
 import com.devekene.zapapply.ui.components.ZapCard
 import com.devekene.zapapply.ui.components.openExternalUrl
+import com.devekene.zapapply.ui.state.AppDestination
 import com.devekene.zapapply.ui.state.JobsSubTab
 import com.devekene.zapapply.ui.state.JobsUiState
-import com.devekene.zapapply.ui.state.MainTab
 import com.devekene.zapapply.ui.theme.Emerald100
 import com.devekene.zapapply.ui.theme.Emerald50
 import com.devekene.zapapply.ui.theme.Emerald600
@@ -72,6 +71,8 @@ import com.devekene.zapapply.ui.theme.Indigo50
 import com.devekene.zapapply.ui.theme.Indigo600
 import com.devekene.zapapply.ui.theme.Indigo700
 import com.devekene.zapapply.ui.theme.PureWhite
+import com.devekene.zapapply.ui.theme.Rose50
+import com.devekene.zapapply.ui.theme.Rose600
 import com.devekene.zapapply.ui.theme.Slate200
 import com.devekene.zapapply.ui.theme.Slate50
 import com.devekene.zapapply.ui.theme.Slate600
@@ -81,7 +82,6 @@ import java.net.URLEncoder
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun JobsScreen(
-    isDemoAiMode: Boolean,
     jobsState: JobsUiState,
     resumeData: ResumeData,
     verifiedExperience: VerifiedExperience,
@@ -91,7 +91,7 @@ fun JobsScreen(
     onSelectWorkMode: (WorkMode) -> Unit,
     onTailorWithZap: (DirectJobRole) -> Unit,
     onShowMessage: (String) -> Unit,
-    onSelectTab: (MainTab) -> Unit,
+    onSelectDestination: (AppDestination) -> Unit,
     onOpenMembership: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -112,11 +112,6 @@ fun JobsScreen(
             modifier = Modifier.widthIn(max = 720.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            if (isDemoAiMode) {
-                AiDemoNoticeBanner()
-            }
-
-            // Search & Quick Portals Card
             ZapCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -153,6 +148,18 @@ fun JobsScreen(
                         singleLine = true,
                         modifier = Modifier.weight(1f).testTag("jobs_location_input")
                     )
+                }
+
+                jobsState.errorMessage?.let { err ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Rose50,
+                        border = BorderStroke(1.dp, Rose600.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(err, style = MaterialTheme.typography.bodySmall, color = Rose600, modifier = Modifier.padding(10.dp))
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -218,7 +225,6 @@ fun JobsScreen(
             }
 
             if (jobsState.selectedSubTab == JobsSubTab.DIRECT_ROLES) {
-                // Work Mode Chips
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     WorkMode.entries.forEach { mode ->
                         FilterChip(
@@ -238,6 +244,16 @@ fun JobsScreen(
                     jobsState.workModeFilter == WorkMode.ALL || job.workMode == jobsState.workModeFilter
                 }
 
+                if (filteredJobs.isEmpty() && !jobsState.isSearching) {
+                    ZapCard {
+                        Text(
+                            text = "Tap \"Find Matching Roles & Headhunters\" above to discover AI-matched direct employer openings and specialist recruiters.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Slate600
+                        )
+                    }
+                }
+
                 filteredJobs.forEach { job ->
                     DirectJobCard(
                         job = job,
@@ -247,6 +263,15 @@ fun JobsScreen(
                     )
                 }
             } else {
+                if (jobsState.agencies.isEmpty() && !jobsState.isSearching) {
+                    ZapCard {
+                        Text(
+                            text = "Search by role and location above to generate tailored specialist recruitment agency recommendations.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Slate600
+                        )
+                    }
+                }
                 jobsState.agencies.forEach { agency ->
                     RecruitmentAgencyCard(
                         agency = agency,
@@ -261,7 +286,7 @@ fun JobsScreen(
                 }
             }
 
-            AppFooter(onSelectTab = onSelectTab, onOpenMembership = onOpenMembership)
+            AppFooter(onSelectDestination = onSelectDestination, onOpenMembership = onOpenMembership)
         }
     }
 }

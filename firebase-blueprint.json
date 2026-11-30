@@ -1,0 +1,67 @@
+{
+  "entities": {
+    "ZapApplyUser": {
+      "title": "ZapApplyUser",
+      "description": "Authenticated Zap Apply user document containing personal details, user metadata, CV attachment info, Master Profile, ATS match audit, and Application Tracker pipeline.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase Auth UID owning this document"
+        },
+        "personalDetails": {
+          "type": "object",
+          "description": "User personal & contact details (firstName, lastName, email, phone, location, address, postCode, country, linkedin, github, portfolio)"
+        },
+        "userInformation": {
+          "type": "object",
+          "description": "Account metadata (registrationDate, membershipTier, provider, avatarUrl, tailorsUsedThisMonth)"
+        },
+        "cvInformation": {
+          "type": "object",
+          "description": "Uploaded CV attachment metadata and raw extracted CV text (fileName, uploadDate, fileSize, mimeType, rawCvText)"
+        },
+        "profileInformation": {
+          "type": "object",
+          "description": "Structured Master Candidate Profile (summary, strengths, experience, skills, education, projects, verifiedExperienceLabel, verifiedExperienceMonths)"
+        },
+        "atsMatchInformation": {
+          "type": "object",
+          "description": "ATS match scores, density, matched/missing keywords, compliance checklist, and recommendations"
+        },
+        "trackerInformation": {
+          "type": "array",
+          "description": "Bounded list of tracked job applications and tailored output summaries"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on every write"
+        }
+      },
+      "required": [
+        "userId",
+        "personalDetails",
+        "userInformation",
+        "profileInformation",
+        "atsMatchInformation",
+        "trackerInformation",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/zapApply/{userId}": {
+      "schema": {
+        "$ref": "#/entities/ZapApplyUser"
+      },
+      "description": "Per-user Zap Apply document keyed by authenticated userId containing all personal, account, CV, profile, ATS match, and tracker information."
+    }
+  }
+}

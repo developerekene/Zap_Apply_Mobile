@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.WorkspacePremium
@@ -46,14 +45,11 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.devekene.zapapply.R
 import com.devekene.zapapply.domain.model.MembershipTier
-import com.devekene.zapapply.ui.state.MainTab
+import com.devekene.zapapply.ui.state.AppDestination
 import com.devekene.zapapply.ui.theme.Amber100
 import com.devekene.zapapply.ui.theme.Amber50
 import com.devekene.zapapply.ui.theme.Amber700
-import com.devekene.zapapply.ui.theme.Indigo100
-import com.devekene.zapapply.ui.theme.Indigo50
 import com.devekene.zapapply.ui.theme.Indigo600
-import com.devekene.zapapply.ui.theme.Indigo700
 import com.devekene.zapapply.ui.theme.PureWhite
 import com.devekene.zapapply.ui.theme.Purple100
 import com.devekene.zapapply.ui.theme.Purple50
@@ -83,38 +79,6 @@ fun ZapCard(
             modifier = Modifier.padding(16.dp),
             content = content
         )
-    }
-}
-
-@Composable
-fun AiDemoNoticeBanner(
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("ai_demo_notice_banner"),
-        shape = RoundedCornerShape(12.dp),
-        color = Indigo50,
-        border = BorderStroke(1.dp, Indigo100)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.AutoAwesome,
-                contentDescription = "AI Demo Mode notice",
-                tint = Indigo600,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = stringResource(R.string.ai_demo_notice),
-                style = MaterialTheme.typography.bodySmall,
-                color = Indigo700
-            )
-        }
     }
 }
 
@@ -161,7 +125,7 @@ fun MembershipTierPill(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppFooter(
-    onSelectTab: (MainTab) -> Unit,
+    onSelectDestination: (AppDestination) -> Unit,
     onOpenMembership: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -213,11 +177,11 @@ fun AppFooter(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            FooterChip("Tailor Studio", "footer_link_tailor") { onSelectTab(MainTab.TAILOR) }
-            FooterChip("Direct Careers & Agencies", "footer_link_jobs") { onSelectTab(MainTab.JOBS) }
-            FooterChip("Master Profile Vault", "footer_link_profile") { onSelectTab(MainTab.PROFILE) }
-            FooterChip("ATS Keyword Optimizer", "footer_link_ats") { onSelectTab(MainTab.ATS_MATCH) }
-            FooterChip("Application Tracker", "footer_link_tracker") { onSelectTab(MainTab.TRACKER) }
+            FooterChip("Tailor Studio", "footer_link_tailor") { onSelectDestination(AppDestination.TAILOR) }
+            FooterChip("Direct Careers & Agencies", "footer_link_jobs") { onSelectDestination(AppDestination.JOBS) }
+            FooterChip("Master Profile Vault", "footer_link_profile") { onSelectDestination(AppDestination.PROFILE) }
+            FooterChip("ATS Keyword Optimizer", "footer_link_ats") { onSelectDestination(AppDestination.ATS_MATCH) }
+            FooterChip("Application Tracker", "footer_link_tracker") { onSelectDestination(AppDestination.TRACKER) }
             FooterChip("Membership Plans", "footer_link_membership", onClick = onOpenMembership)
         }
 

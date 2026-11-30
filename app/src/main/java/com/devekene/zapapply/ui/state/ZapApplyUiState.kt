@@ -20,13 +20,23 @@ enum class MainTab(val route: String, val label: String) {
     TAILOR("tailor", "Tailor"),
     JOBS("jobs", "Jobs"),
     PROFILE("profile", "Profile"),
-    ATS_MATCH("ats_match", "ATS Match"),
-    TRACKER("tracker", "Tracker")
+    MORE("more", "More")
 }
 
-enum class AuthMode {
-    LOGIN,
-    SIGNUP
+enum class AppDestination(val route: String, val label: String) {
+    TAILOR("tailor", "Tailor"),
+    JOBS("jobs", "Jobs"),
+    PROFILE("profile", "Profile"),
+    MORE("more", "More"),
+    ATS_MATCH("ats_match", "ATS Match"),
+    TRACKER("tracker", "Tracker");
+
+    fun toMainTab(): MainTab = when (this) {
+        TAILOR -> MainTab.TAILOR
+        JOBS -> MainTab.JOBS
+        PROFILE -> MainTab.PROFILE
+        MORE, ATS_MATCH, TRACKER -> MainTab.MORE
+    }
 }
 
 enum class TailorOutputTab(val label: String) {
@@ -56,11 +66,7 @@ data class MasterProfileUiState(
 }
 
 data class TailorUiState(
-    val jobTitle: String = "",
-    val companyName: String = "",
-    val jobLocation: String = "",
-    val jobDescription: String = "",
-    val customPrompt: String = "",
+    val jobDetailsInput: String = "",
     val isGenerating: Boolean = false,
     val currentStage: TailorStage? = null,
     val completedStages: Set<TailorStage> = emptySet(),
@@ -107,17 +113,20 @@ data class TrackerUiState(
 }
 
 data class ZapApplyRootUiState(
-    val activeTab: MainTab = MainTab.TAILOR,
-    val isDemoAiMode: Boolean = true,
+    val activeDestination: AppDestination = AppDestination.TAILOR,
+    val isSyncingProfile: Boolean = true,
+    val syncError: String? = null,
     val userSlice: UserSliceState = UserSliceState(),
     val profileState: MasterProfileUiState = MasterProfileUiState(),
     val tailorState: TailorUiState = TailorUiState(),
     val jobsState: JobsUiState = JobsUiState(),
     val trackerState: TrackerUiState = TrackerUiState(),
     val liveAtsAudit: AtsAuditReport = AtsAuditReport(),
-    val authSheetMode: AuthMode? = null,
     val showAccountDetailsSheet: Boolean = false,
     val showMembershipSheet: Boolean = false,
     val pendingCheckoutTier: MembershipTier? = null,
     val snackbarMessage: String? = null
-)
+) {
+    val activeBottomTab: MainTab
+        get() = activeDestination.toMainTab()
+}

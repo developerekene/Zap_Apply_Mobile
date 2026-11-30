@@ -1,0 +1,124 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPersonalDetails(pd) {
+      return pd is map &&
+             pd.keys().hasOnly([
+               'firstName', 'lastName', 'email', 'phone', 'location',
+               'address', 'postCode', 'country', 'linkedin', 'github', 'portfolio'
+             ]) &&
+             (!('firstName' in pd) || (pd.firstName is string && pd.firstName.size() <= 100)) &&
+             (!('lastName' in pd) || (pd.lastName is string && pd.lastName.size() <= 100)) &&
+             (!('email' in pd) || (pd.email is string && pd.email.size() <= 200));
+    }
+
+    function isValidUserInformation(ui) {
+      return ui is map &&
+             ui.keys().hasOnly([
+               'registrationDate', 'membershipTier', 'provider', 'avatarUrl', 'tailorsUsedThisMonth'
+             ]) &&
+             (!('membershipTier' in ui) || ui.membershipTier in ['silver', 'gold', 'platinum']) &&
+             (!('provider' in ui) || ui.provider in ['google', 'email', 'facebook']) &&
+             (!('tailorsUsedThisMonth' in ui) || (ui.tailorsUsedThisMonth is int && ui.tailorsUsedThisMonth >= 0 && ui.tailorsUsedThisMonth <= 10000));
+    }
+
+    function isValidCvInformation(cv) {
+      return cv is map &&
+             cv.keys().hasOnly(['fileName', 'uploadDate', 'fileSize', 'mimeType', 'rawCvText']) &&
+             (!('fileName' in cv) || (cv.fileName is string && cv.fileName.size() <= 255)) &&
+             (!('rawCvText' in cv) || (cv.rawCvText is string && cv.rawCvText.size() <= 50000));
+    }
+
+    function isValidProfileInformation(pi) {
+      return pi is map &&
+             pi.keys().hasOnly([
+               'summary', 'strengths', 'experience', 'skills',
+               'education', 'projects', 'verifiedExperienceLabel', 'verifiedExperienceMonths'
+             ]) &&
+             (!('summary' in pi) || (pi.summary is string && pi.summary.size() <= 4000)) &&
+             (!('strengths' in pi) || (pi.strengths is list && pi.strengths.size() <= 30 && (pi.strengths.size() == 0 || pi.strengths[0] is string))) &&
+             (!('experience' in pi) || (pi.experience is list && pi.experience.size() <= 40)) &&
+             (!('skills' in pi) || pi.skills is map) &&
+             (!('education' in pi) || (pi.education is list && pi.education.size() <= 20)) &&
+             (!('projects' in pi) || (pi.projects is list && pi.projects.size() <= 30));
+    }
+
+    function isValidAtsMatchInformation(ats) {
+      return ats is map &&
+             ats.keys().hasOnly([
+               'overallScore', 'formattingIntegrityScore', 'impactVerbsScore',
+               'keywordDensityPercent', 'matchedKeywords', 'missingKeywords',
+               'complianceChecklist', 'recommendations'
+             ]) &&
+             (!('overallScore' in ats) || (ats.overallScore is int && ats.overallScore >= 0 && ats.overallScore <= 100)) &&
+             (!('matchedKeywords' in ats) || (ats.matchedKeywords is list && ats.matchedKeywords.size() <= 50 && (ats.matchedKeywords.size() == 0 || ats.matchedKeywords[0] is string))) &&
+             (!('missingKeywords' in ats) || (ats.missingKeywords is list && ats.missingKeywords.size() <= 50 && (ats.missingKeywords.size() == 0 || ats.missingKeywords[0] is string)));
+    }
+
+    function isValidZapApplyUser(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             isValidPersonalDetails(data.personalDetails) &&
+             isValidUserInformation(data.userInformation) &&
+             (!('cvInformation' in data) || isValidCvInformation(data.cvInformation)) &&
+             isValidProfileInformation(data.profileInformation) &&
+             isValidAtsMatchInformation(data.atsMatchInformation) &&
+             data.trackerInformation is list &&
+             data.trackerInformation.size() <= 100;
+    }
+
+    match /zapApply/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       request.resource.data.keys().hasAll([
+                         'userId', 'personalDetails', 'userInformation',
+                         'profileInformation', 'atsMatchInformation', 'trackerInformation',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       request.resource.data.keys().hasOnly([
+                         'userId', 'personalDetails', 'userInformation', 'cvInformation',
+                         'profileInformation', 'atsMatchInformation', 'trackerInformation',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       request.resource.data.createdAt is timestamp &&
+                       request.resource.data.createdAt <= request.time &&
+                       request.resource.data.updatedAt is timestamp &&
+                       request.resource.data.updatedAt <= request.time &&
+                       isValidZapApplyUser(request.resource.data);
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidZapApplyUser(request.resource.data) &&
+                       request.auth.uid == userId &&
+                       request.resource.data.userId == resource.data.userId &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       request.resource.data.updatedAt is timestamp &&
+                       request.resource.data.updatedAt <= request.time &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                         'personalDetails', 'userInformation', 'cvInformation',
+                         'profileInformation', 'atsMatchInformation', 'trackerInformation',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+  }
+}

@@ -70,10 +70,6 @@ data class TailoredPackage(
 )
 
 data class TailorRequest(
-    val jobTitle: String = "",
-    val companyName: String = "",
-    val jobLocation: String = "",
-    val jobDescription: String = "",
-    val customPrompt: String = "",
+    val jobDetailsInput: String = "",
     val tone: CoverLetterTone = CoverLetterTone.PROFESSIONAL
 )

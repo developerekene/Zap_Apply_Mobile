@@ -1,6 +1,8 @@
 package com.devekene.zapapply.domain.util
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import org.xmlpull.v1.XmlPullParser
@@ -13,7 +15,8 @@ data class ExtractedDocument(
     val fileName: String,
     val fileSizeFormatted: String,
     val mimeType: String,
-    val extractedText: String
+    val extractedText: String,
+    val imageBitmap: Bitmap? = null
 )
 
 object DocumentTextExtractor {
@@ -38,6 +41,7 @@ object DocumentTextExtractor {
             if (fileSizeBytes <= 0L) fileSizeBytes = bytes.size.toLong()
 
             val lowerName = fileName.lowercase(Locale.US)
+            var bitmap: Bitmap? = null
             val text = when {
                 lowerName.endsWith(".docx") || mimeType.contains("wordprocessingml") -> {
                     extractDocxText(bytes)
@@ -48,10 +52,15 @@ object DocumentTextExtractor {
                 lowerName.endsWith(".pdf") || mimeType.contains("pdf") -> {
                     extractBasicPdfText(bytes)
                 }
-                else -> {
-                    // Image or other binary CV file — metadata passed for AI vision / placeholder extraction
+                mimeType.startsWith("image/") ||
+                    lowerName.endsWith(".png") ||
+                    lowerName.endsWith(".jpg") ||
+                    lowerName.endsWith(".jpeg") ||
+                    lowerName.endsWith(".webp") -> {
+                    bitmap = decodeScaledBitmap(bytes)
                     ""
                 }
+                else -> ""
             }
 
             Result.success(
@@ -59,12 +68,26 @@ object DocumentTextExtractor {
                     fileName = fileName,
                     fileSizeFormatted = formatFileSize(fileSizeBytes),
                     mimeType = mimeType,
-                    extractedText = text.trim()
+                    extractedText = text.trim(),
+                    imageBitmap = bitmap
                 )
             )
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    private fun decodeScaledBitmap(bytes: ByteArray): Bitmap? {
+        if (bytes.isEmpty()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val maxDim = 2048
+        var sampleSize = 1
+        while (bounds.outWidth / sampleSize > maxDim || bounds.outHeight / sampleSize > maxDim) {
+            sampleSize *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     }
 
     private fun extractDocxText(bytes: ByteArray): String {

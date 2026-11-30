@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -28,6 +29,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,10 +39,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.devekene.zapapply.domain.model.AtsAuditReport
-import com.devekene.zapapply.ui.components.AiDemoNoticeBanner
 import com.devekene.zapapply.ui.components.AppFooter
 import com.devekene.zapapply.ui.components.ZapCard
-import com.devekene.zapapply.ui.state.MainTab
+import com.devekene.zapapply.ui.state.AppDestination
 import com.devekene.zapapply.ui.theme.Amber50
 import com.devekene.zapapply.ui.theme.Amber500
 import com.devekene.zapapply.ui.theme.Amber700
@@ -49,8 +50,6 @@ import com.devekene.zapapply.ui.theme.Emerald50
 import com.devekene.zapapply.ui.theme.Emerald600
 import com.devekene.zapapply.ui.theme.Emerald700
 import com.devekene.zapapply.ui.theme.Indigo600
-import com.devekene.zapapply.ui.theme.Rose50
-import com.devekene.zapapply.ui.theme.Rose600
 import com.devekene.zapapply.ui.theme.Slate200
 import com.devekene.zapapply.ui.theme.Slate600
 import com.devekene.zapapply.ui.theme.Slate900
@@ -59,10 +58,10 @@ import java.util.Locale
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AtsMatchScreen(
-    isDemoAiMode: Boolean,
     audit: AtsAuditReport,
     onAddSkillToMaster: (String) -> Unit,
-    onSelectTab: (MainTab) -> Unit,
+    onBackToMore: () -> Unit,
+    onSelectDestination: (AppDestination) -> Unit,
     onOpenMembership: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -77,11 +76,22 @@ fun AtsMatchScreen(
             modifier = Modifier.widthIn(max = 720.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            if (isDemoAiMode) {
-                AiDemoNoticeBanner()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = onBackToMore,
+                    modifier = Modifier.testTag("ats_back_to_more")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back to More",
+                        tint = Indigo600,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Back to More", color = Indigo600, fontWeight = FontWeight.SemiBold)
+                }
             }
 
-            // Score Overview Card
             ZapCard {
                 Text(
                     text = "ATS Keyword Optimizer",
@@ -118,12 +128,11 @@ fun AtsMatchScreen(
                 }
             }
 
-            // Matched vs Missing Keywords
             ZapCard {
                 Text("Matched Keywords (${audit.matchedKeywords.size})", style = MaterialTheme.typography.titleMedium, color = Slate900)
                 Spacer(modifier = Modifier.height(8.dp))
                 if (audit.matchedKeywords.isEmpty()) {
-                    Text("No matched keywords detected yet. Upload a CV or load a sample profile.", style = MaterialTheme.typography.bodySmall, color = Slate600)
+                    Text("No matched keywords detected yet. Upload a CV or run Tailor Studio.", style = MaterialTheme.typography.bodySmall, color = Slate600)
                 } else {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         audit.matchedKeywords.forEach { kw ->
@@ -165,7 +174,6 @@ fun AtsMatchScreen(
                 }
             }
 
-            // Compliance Checklist
             ZapCard {
                 Text("ATS Compliance Checklist", style = MaterialTheme.typography.titleMedium, color = Slate900)
                 Spacer(modifier = Modifier.height(10.dp))
@@ -189,7 +197,6 @@ fun AtsMatchScreen(
                 }
             }
 
-            // Actionable Recommendations
             ZapCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Lightbulb, contentDescription = null, tint = Indigo600)
@@ -202,7 +209,7 @@ fun AtsMatchScreen(
                 }
             }
 
-            AppFooter(onSelectTab = onSelectTab, onOpenMembership = onOpenMembership)
+            AppFooter(onSelectDestination = onSelectDestination, onOpenMembership = onOpenMembership)
         }
     }
 }

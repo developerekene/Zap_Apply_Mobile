@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -38,6 +39,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,7 +55,7 @@ import com.devekene.zapapply.domain.model.ApplicationStatus
 import com.devekene.zapapply.domain.model.TrackedApplication
 import com.devekene.zapapply.ui.components.AppFooter
 import com.devekene.zapapply.ui.components.ZapCard
-import com.devekene.zapapply.ui.state.MainTab
+import com.devekene.zapapply.ui.state.AppDestination
 import com.devekene.zapapply.ui.state.TrackerUiState
 import com.devekene.zapapply.ui.theme.Amber50
 import com.devekene.zapapply.ui.theme.Amber700
@@ -82,7 +84,8 @@ fun TrackerScreen(
     onNotesUpdated: (String, String) -> Unit,
     onDeleteApplication: (String) -> Unit,
     onReopenInTailor: (TrackedApplication) -> Unit,
-    onSelectTab: (MainTab) -> Unit,
+    onBackToMore: () -> Unit,
+    onSelectDestination: (AppDestination) -> Unit,
     onOpenMembership: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -97,7 +100,22 @@ fun TrackerScreen(
             modifier = Modifier.widthIn(max = 720.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Pipeline KPI Cards
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = onBackToMore,
+                    modifier = Modifier.testTag("tracker_back_to_more")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back to More",
+                        tint = Indigo600,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Back to More", color = Indigo600, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
             ZapCard {
                 Text("Application Pipeline Tracker", style = MaterialTheme.typography.headlineSmall, color = Slate900)
                 Spacer(modifier = Modifier.height(12.dp))
@@ -114,7 +132,6 @@ fun TrackerScreen(
                 }
             }
 
-            // Search & Filter Chips
             ZapCard {
                 OutlinedTextField(
                     value = trackerState.searchQuery,
@@ -172,7 +189,7 @@ fun TrackerScreen(
                 }
             }
 
-            AppFooter(onSelectTab = onSelectTab, onOpenMembership = onOpenMembership)
+            AppFooter(onSelectDestination = onSelectDestination, onOpenMembership = onOpenMembership)
         }
     }
 }

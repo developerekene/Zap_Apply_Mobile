@@ -1,5 +1,6 @@
 package com.devekene.zapapply.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -19,19 +20,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.AutoFixHigh
-import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.PersonAdd
-import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material.icons.outlined.WorkOutline
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.FactCheck
-import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.DropdownMenu
@@ -57,13 +53,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.devekene.zapapply.domain.model.UserSliceState
-import com.devekene.zapapply.ui.state.AuthMode
 import com.devekene.zapapply.ui.state.MainTab
 import com.devekene.zapapply.ui.theme.Indigo50
 import com.devekene.zapapply.ui.theme.Indigo600
@@ -79,7 +75,6 @@ import com.devekene.zapapply.ui.theme.Slate900
 fun ZapTopAppBar(
     userSlice: UserSliceState,
     onOpenMembership: () -> Unit,
-    onOpenAuth: (AuthMode) -> Unit,
     onOpenAccountDetails: () -> Unit,
     onLogout: () -> Unit,
     modifier: Modifier = Modifier
@@ -100,7 +95,6 @@ fun ZapTopAppBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Left: Zap lightning logo + Zap.AI branding
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.testTag("brand_logo")
@@ -126,7 +120,6 @@ fun ZapTopAppBar(
                     )
                 }
 
-                // Right: Membership Tier Badge + Profile Icon Button
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     MembershipTierPill(
                         tier = userSlice.membershipTier,
@@ -141,27 +134,18 @@ fun ZapTopAppBar(
                                 .minimumInteractiveComponentSize()
                                 .testTag("profile_menu_button")
                         ) {
-                            if (userSlice.isAuthenticated) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(Indigo50)
-                                        .border(1.5.dp, Indigo600, CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = userSlice.initials,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = Indigo700
-                                    )
-                                }
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Outlined.AccountCircle,
-                                    contentDescription = "Account menu",
-                                    tint = Slate900,
-                                    modifier = Modifier.size(28.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Indigo50)
+                                    .border(1.5.dp, Indigo600, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = userSlice.initials,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Indigo700
                                 )
                             }
                         }
@@ -173,102 +157,65 @@ fun ZapTopAppBar(
                                 .background(PureWhite)
                                 .width(250.dp)
                         ) {
-                            if (userSlice.isAuthenticated) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                                ) {
-                                    Text(
-                                        text = userSlice.fullName,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = Slate900,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = userSlice.email,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Slate600,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = userSlice.membershipTier.badgeLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Indigo600,
-                                        modifier = Modifier.padding(top = 4.dp)
-                                    )
-                                }
-                                HorizontalDivider(color = Slate200)
-                                DropdownMenuItem(
-                                    text = { Text("View Account Details") },
-                                    leadingIcon = {
-                                        Icon(Icons.Outlined.Person, contentDescription = null)
-                                    },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onOpenAccountDetails()
-                                    },
-                                    modifier = Modifier.testTag("menu_account_details")
+                            Column(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = userSlice.fullName,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = Slate900,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                DropdownMenuItem(
-                                    text = { Text("Upgrade Membership") },
-                                    leadingIcon = {
-                                        Icon(Icons.Rounded.WorkspacePremium, contentDescription = null, tint = Indigo600)
-                                    },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onOpenMembership()
-                                    },
-                                    modifier = Modifier.testTag("menu_upgrade_membership")
+                                Text(
+                                    text = userSlice.email,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Slate600,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                HorizontalDivider(color = Slate200)
-                                DropdownMenuItem(
-                                    text = { Text("Log Out", color = Rose600) },
-                                    leadingIcon = {
-                                        Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, tint = Rose600)
-                                    },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onLogout()
-                                    },
-                                    modifier = Modifier.testTag("menu_logout")
-                                )
-                            } else {
-                                DropdownMenuItem(
-                                    text = { Text("Log In", fontWeight = FontWeight.SemiBold) },
-                                    leadingIcon = {
-                                        Icon(Icons.Rounded.Login, contentDescription = null, tint = Indigo600)
-                                    },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onOpenAuth(AuthMode.LOGIN)
-                                    },
-                                    modifier = Modifier.testTag("menu_login")
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Sign Up (Free)") },
-                                    leadingIcon = {
-                                        Icon(Icons.Outlined.PersonAdd, contentDescription = null)
-                                    },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onOpenAuth(AuthMode.SIGNUP)
-                                    },
-                                    modifier = Modifier.testTag("menu_signup")
-                                )
-                                HorizontalDivider(color = Slate200)
-                                DropdownMenuItem(
-                                    text = { Text("Upgrade Membership") },
-                                    leadingIcon = {
-                                        Icon(Icons.Rounded.WorkspacePremium, contentDescription = null, tint = Indigo600)
-                                    },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onOpenMembership()
-                                    },
-                                    modifier = Modifier.testTag("menu_upgrade_membership_logged_out")
+                                Text(
+                                    text = userSlice.membershipTier.badgeLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Indigo600,
+                                    modifier = Modifier.padding(top = 4.dp)
                                 )
                             }
+                            HorizontalDivider(color = Slate200)
+                            DropdownMenuItem(
+                                text = { Text("View Account Details") },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.Person, contentDescription = null)
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenAccountDetails()
+                                },
+                                modifier = Modifier.testTag("menu_account_details")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Upgrade Membership") },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.WorkspacePremium, contentDescription = null, tint = Indigo600)
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenMembership()
+                                },
+                                modifier = Modifier.testTag("menu_upgrade_membership")
+                            )
+                            HorizontalDivider(color = Slate200)
+                            DropdownMenuItem(
+                                text = { Text("Log Out", color = Rose600) },
+                                leadingIcon = {
+                                    Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, tint = Rose600)
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onLogout()
+                                },
+                                modifier = Modifier.testTag("menu_logout")
+                            )
                         }
                     }
                 }
@@ -282,8 +229,7 @@ private fun tabIcons(tab: MainTab): Pair<ImageVector, ImageVector> = when (tab) 
     MainTab.TAILOR -> Icons.Rounded.AutoFixHigh to Icons.Outlined.AutoFixHigh
     MainTab.JOBS -> Icons.Rounded.Work to Icons.Outlined.WorkOutline
     MainTab.PROFILE -> Icons.Rounded.Person to Icons.Outlined.Person
-    MainTab.ATS_MATCH -> Icons.Rounded.FactCheck to Icons.Outlined.FactCheck
-    MainTab.TRACKER -> Icons.Rounded.TrackChanges to Icons.Outlined.TrackChanges
+    MainTab.MORE -> Icons.Rounded.Apps to Icons.Outlined.Apps
 }
 
 @Composable
@@ -292,17 +238,24 @@ fun ZapBottomNavigationBar(
     onSelectTab: (MainTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = PureWhite,
-        shadowElevation = 4.dp
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag("bottom_nav_container")
     ) {
-        Column {
-            HorizontalDivider(thickness = 1.dp, color = Slate200)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.primary,
+            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.28f)),
+            shadowElevation = 6.dp
+        ) {
             NavigationBar(
-                containerColor = PureWhite,
+                containerColor = Color.Transparent,
                 tonalElevation = 0.dp,
-                windowInsets = WindowInsets.navigationBars
+                windowInsets = WindowInsets(0, 0, 0, 0)
             ) {
                 MainTab.entries.forEach { tab ->
                     val selected = tab == activeTab
@@ -320,17 +273,19 @@ fun ZapBottomNavigationBar(
                         label = {
                             Text(
                                 text = tab.label,
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         },
                         colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Indigo600,
-                            selectedTextColor = Indigo600,
-                            indicatorColor = Indigo50,
-                            unselectedIconColor = Slate500,
-                            unselectedTextColor = Slate500
+                            selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                            selectedTextColor = MaterialTheme.colorScheme.onPrimary,
+                            indicatorColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.22f),
+                            unselectedIconColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.74f),
+                            unselectedTextColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.74f)
                         )
                     )
                 }

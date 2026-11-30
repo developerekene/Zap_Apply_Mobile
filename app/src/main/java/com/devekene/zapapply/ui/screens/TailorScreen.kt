@@ -54,10 +54,9 @@ import com.devekene.zapapply.domain.model.TailorStage
 import com.devekene.zapapply.domain.model.TailoredPackage
 import com.devekene.zapapply.domain.model.VerifiedExperience
 import com.devekene.zapapply.domain.util.NativePdfExporter
-import com.devekene.zapapply.ui.components.AiDemoNoticeBanner
 import com.devekene.zapapply.ui.components.AppFooter
 import com.devekene.zapapply.ui.components.ZapCard
-import com.devekene.zapapply.ui.state.MainTab
+import com.devekene.zapapply.ui.state.AppDestination
 import com.devekene.zapapply.ui.state.TailorOutputTab
 import com.devekene.zapapply.ui.state.TailorUiState
 import com.devekene.zapapply.ui.theme.Emerald100
@@ -68,24 +67,18 @@ import com.devekene.zapapply.ui.theme.Indigo50
 import com.devekene.zapapply.ui.theme.Indigo600
 import com.devekene.zapapply.ui.theme.Indigo700
 import com.devekene.zapapply.ui.theme.PureWhite
+import com.devekene.zapapply.ui.theme.Rose50
+import com.devekene.zapapply.ui.theme.Rose600
 import com.devekene.zapapply.ui.theme.Slate200
 import com.devekene.zapapply.ui.theme.Slate50
 import com.devekene.zapapply.ui.theme.Slate600
 import com.devekene.zapapply.ui.theme.Slate900
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TailorScreen(
-    isDemoAiMode: Boolean,
     tailorState: TailorUiState,
     verifiedExperience: VerifiedExperience,
-    onInputsChanged: (
-        jobTitle: String?,
-        companyName: String?,
-        jobLocation: String?,
-        jobDescription: String?,
-        customPrompt: String?
-    ) -> Unit,
+    onJobDetailsInputChanged: (String) -> Unit,
     onRunTailor: () -> Unit,
     onSelectOutputTab: (TailorOutputTab) -> Unit,
     onToggleDensity: (ResumeDensity) -> Unit,
@@ -93,7 +86,7 @@ fun TailorScreen(
     onRegenerateTone: (CoverLetterTone) -> Unit,
     onSaveToTracker: () -> Unit,
     onShowMessage: (String) -> Unit,
-    onSelectTab: (MainTab) -> Unit,
+    onSelectDestination: (AppDestination) -> Unit,
     onOpenMembership: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -111,11 +104,7 @@ fun TailorScreen(
             modifier = Modifier.widthIn(max = 720.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            if (isDemoAiMode) {
-                AiDemoNoticeBanner()
-            }
-
-            // Input Studio Card
+            // 1-Click Tailor Studio with a single unified input form
             ZapCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -147,61 +136,44 @@ fun TailorScreen(
                     }
                 }
 
+                Text(
+                    text = "Paste everything you have about the role below — job title, company, location, responsibilities, requirements, and any tailoring instructions.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Slate600,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+
                 Spacer(modifier = Modifier.height(12.dp))
                 OutlinedTextField(
-                    value = tailorState.jobTitle,
-                    onValueChange = { onInputsChanged(it, null, null, null, null) },
-                    label = { Text("Job Title *") },
-                    placeholder = { Text("e.g. Senior Android Engineer") },
-                    singleLine = true,
+                    value = tailorState.jobDetailsInput,
+                    onValueChange = onJobDetailsInputChanged,
+                    label = { Text("All Job Information & Instructions *") },
+                    placeholder = {
+                        Text("Paste job title, company, location, full job description, key skills, and any specific focus instructions...")
+                    },
+                    minLines = 6,
+                    maxLines = 12,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("tailor_job_title_input")
+                        .testTag("tailor_single_job_input")
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = tailorState.companyName,
-                        onValueChange = { onInputsChanged(null, it, null, null, null) },
-                        label = { Text("Company (Optional)") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("tailor_company_input")
-                    )
-                    OutlinedTextField(
-                        value = tailorState.jobLocation,
-                        onValueChange = { onInputsChanged(null, null, it, null, null) },
-                        label = { Text("Location") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("tailor_location_input")
-                    )
+
+                tailorState.errorMessage?.let { err ->
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Rose50,
+                        border = BorderStroke(1.dp, Rose600.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Rose600,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = tailorState.jobDescription,
-                    onValueChange = { onInputsChanged(null, null, null, it, null) },
-                    label = { Text("Full Job Description *") },
-                    placeholder = { Text("Paste key responsibilities, tech stack, and requirements...") },
-                    minLines = 4,
-                    maxLines = 8,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("tailor_jd_input")
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = tailorState.customPrompt,
-                    onValueChange = { onInputsChanged(null, null, null, null, it) },
-                    label = { Text("Custom AI Prompt Instructions (Optional)") },
-                    placeholder = { Text("e.g. Emphasize Jetpack Compose architecture and fintech leadership") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("tailor_custom_prompt_input")
-                )
 
                 Spacer(modifier = Modifier.height(14.dp))
                 Button(
@@ -369,7 +341,7 @@ fun TailorScreen(
                 }
             }
 
-            AppFooter(onSelectTab = onSelectTab, onOpenMembership = onOpenMembership)
+            AppFooter(onSelectDestination = onSelectDestination, onOpenMembership = onOpenMembership)
         }
     }
 }
