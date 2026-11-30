@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">Zap Apply</string>
+    <string name="app_brand">Zap.AI</string>
+    <string name="app_subtitle">Automated ATS Resume Tailoring &amp; Job Hunt Hub</string>
+    <string name="ai_demo_notice">AI Demo Mode: Sample AI output shown — enable Firebase in AI Studio to connect live Gemini AI.</string>
+    <string name="footer_built_with">Built and deployed completely with Google AI Studio</string>
+    <string name="footer_copyright_prefix">Copyright © 2026 </string>
+    <string name="footer_developer_name">developerekene</string>
+    <string name="footer_developer_url">https://ekenedilichukwu.com</string>
+    <string name="tab_tailor">Tailor</string>
+    <string name="tab_jobs">Jobs</string>
+    <string name="tab_profile">Profile</string>
+    <string name="tab_ats_match">ATS Match</string>
+    <string name="tab_tracker">Tracker</string>
+</resources>
