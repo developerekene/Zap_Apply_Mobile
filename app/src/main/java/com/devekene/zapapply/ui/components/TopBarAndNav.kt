@@ -19,10 +19,14 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.AutoFixHigh
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoFixHigh
@@ -30,6 +34,8 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -74,8 +80,11 @@ import com.devekene.zapapply.ui.theme.Slate900
 @Composable
 fun ZapTopAppBar(
     userSlice: UserSliceState,
+    unreadNotificationCount: Int,
+    onOpenNotifications: () -> Unit,
     onOpenMembership: () -> Unit,
     onOpenAccountDetails: () -> Unit,
+    onSignIn: () -> Unit = {},
     onLogout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -125,7 +134,36 @@ fun ZapTopAppBar(
                         tier = userSlice.membershipTier,
                         onClick = onOpenMembership
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(2.dp))
+
+                    IconButton(
+                        onClick = onOpenNotifications,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("notifications_bell_button")
+                    ) {
+                        BadgedBox(
+                            badge = {
+                                if (unreadNotificationCount > 0) {
+                                    Badge(
+                                        containerColor = Rose600,
+                                        contentColor = PureWhite
+                                    ) {
+                                        Text(
+                                            text = if (unreadNotificationCount > 9) "9+" else unreadNotificationCount.toString(),
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Notifications,
+                                contentDescription = "Notifications",
+                                tint = Slate900
+                            )
+                        }
+                    }
 
                     Box {
                         IconButton(
@@ -134,18 +172,27 @@ fun ZapTopAppBar(
                                 .minimumInteractiveComponentSize()
                                 .testTag("profile_menu_button")
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(Indigo50)
-                                    .border(1.5.dp, Indigo600, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = userSlice.initials,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Indigo700
+                            if (userSlice.isAuthenticated) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(Indigo50)
+                                        .border(1.5.dp, Indigo600, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = userSlice.initials,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = Indigo700
+                                    )
+                                }
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Outlined.AccountCircle,
+                                    contentDescription = "Profile",
+                                    tint = Slate900,
+                                    modifier = Modifier.size(28.dp)
                                 )
                             }
                         }
@@ -161,14 +208,18 @@ fun ZapTopAppBar(
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                             ) {
                                 Text(
-                                    text = userSlice.fullName,
+                                    text = if (userSlice.isAuthenticated) userSlice.fullName else "Account",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = Slate900,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = userSlice.email,
+                                    text = if (userSlice.isAuthenticated) {
+                                        userSlice.email
+                                    } else {
+                                        "Sign in to sync your profile & applications"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Slate600,
                                     maxLines = 1,
@@ -205,17 +256,42 @@ fun ZapTopAppBar(
                                 modifier = Modifier.testTag("menu_upgrade_membership")
                             )
                             HorizontalDivider(color = Slate200)
-                            DropdownMenuItem(
-                                text = { Text("Log Out", color = Rose600) },
-                                leadingIcon = {
-                                    Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, tint = Rose600)
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onLogout()
-                                },
-                                modifier = Modifier.testTag("menu_logout")
-                            )
+                            if (userSlice.isAuthenticated) {
+                                DropdownMenuItem(
+                                    text = { Text("Log Out", color = Rose600) },
+                                    leadingIcon = {
+                                        Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, tint = Rose600)
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onLogout()
+                                    },
+                                    modifier = Modifier.testTag("menu_logout")
+                                )
+                            } else {
+                                DropdownMenuItem(
+                                    text = { Text("Log In with Google", color = Indigo600, fontWeight = FontWeight.SemiBold) },
+                                    leadingIcon = {
+                                        Icon(Icons.AutoMirrored.Outlined.Login, contentDescription = null, tint = Indigo600)
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onSignIn()
+                                    },
+                                    modifier = Modifier.testTag("menu_login_google")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Sign Up with Google", color = Indigo700, fontWeight = FontWeight.SemiBold) },
+                                    leadingIcon = {
+                                        Icon(Icons.Outlined.PersonAdd, contentDescription = null, tint = Indigo700)
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onSignIn()
+                                    },
+                                    modifier = Modifier.testTag("menu_signup_google")
+                                )
+                            }
                         }
                     }
                 }

@@ -15,6 +15,7 @@ import com.devekene.zapapply.domain.model.TrackedApplication
 import com.devekene.zapapply.domain.model.UserSliceState
 import com.devekene.zapapply.domain.model.VerifiedExperience
 import com.devekene.zapapply.domain.model.WorkMode
+import com.devekene.zapapply.domain.util.ZapNotification
 
 enum class MainTab(val route: String, val label: String) {
     TAILOR("tailor", "Tailor"),
@@ -124,9 +125,15 @@ data class ZapApplyRootUiState(
     val liveAtsAudit: AtsAuditReport = AtsAuditReport(),
     val showAccountDetailsSheet: Boolean = false,
     val showMembershipSheet: Boolean = false,
+    val showNotificationsSheet: Boolean = false,
     val pendingCheckoutTier: MembershipTier? = null,
+    val notifications: List<ZapNotification> = emptyList(),
+    val activeInAppBanner: ZapNotification? = null,
     val snackbarMessage: String? = null
 ) {
     val activeBottomTab: MainTab
         get() = activeDestination.toMainTab()
+
+    val unreadNotificationCount: Int
+        get() = notifications.count { !it.isRead }
 }

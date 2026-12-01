@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.rounded.Close
@@ -61,6 +62,7 @@ fun AccountDetailsSheet(
     onDismiss: () -> Unit,
     onSaveNames: (firstName: String, lastName: String) -> Unit,
     onUpgradeMembership: () -> Unit,
+    onSignIn: () -> Unit = {},
     onLogout: () -> Unit
 ) {
     var firstNameDraft by remember(userSlice.firstName) { mutableStateOf(userSlice.firstName) }
@@ -112,16 +114,25 @@ fun AccountDetailsSheet(
                             .background(Indigo50),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = userSlice.initials,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Indigo700
-                        )
+                        if (userSlice.isAuthenticated) {
+                            Text(
+                                text = userSlice.initials,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Indigo700
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.AccountCircle,
+                                contentDescription = "Profile",
+                                tint = Indigo700,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = userSlice.fullName,
+                            text = if (userSlice.isAuthenticated) userSlice.fullName else "Account",
                             style = MaterialTheme.typography.titleMedium,
                             color = Slate900
                         )
@@ -186,18 +197,35 @@ fun AccountDetailsSheet(
             }
 
             Spacer(modifier = Modifier.height(10.dp))
-            OutlinedButton(
-                onClick = onLogout,
-                border = BorderStroke(1.dp, Rose600),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("account_logout_button")
-            ) {
-                Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, tint = Rose600, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Log Out", color = Rose600, fontWeight = FontWeight.SemiBold)
+            if (userSlice.isAuthenticated) {
+                OutlinedButton(
+                    onClick = onLogout,
+                    border = BorderStroke(1.dp, Rose600),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("account_logout_button")
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, tint = Rose600, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Log Out", color = Rose600, fontWeight = FontWeight.SemiBold)
+                }
+            } else {
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        onSignIn()
+                    },
+                    border = BorderStroke(1.dp, Indigo600),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("account_sign_in_button")
+                ) {
+                    Text("Sign In with Google to Cloud Sync", color = Indigo600, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }

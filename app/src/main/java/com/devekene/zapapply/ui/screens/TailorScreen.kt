@@ -54,6 +54,7 @@ import com.devekene.zapapply.domain.model.TailorStage
 import com.devekene.zapapply.domain.model.TailoredPackage
 import com.devekene.zapapply.domain.model.VerifiedExperience
 import com.devekene.zapapply.domain.util.NativePdfExporter
+import com.devekene.zapapply.domain.util.ZapNotificationCategory
 import com.devekene.zapapply.ui.components.AppFooter
 import com.devekene.zapapply.ui.components.ZapCard
 import com.devekene.zapapply.ui.state.AppDestination
@@ -86,6 +87,7 @@ fun TailorScreen(
     onRegenerateTone: (CoverLetterTone) -> Unit,
     onSaveToTracker: () -> Unit,
     onShowMessage: (String) -> Unit,
+    onNotifyAction: (String, String, ZapNotificationCategory) -> Unit = { _, _, _ -> },
     onSelectDestination: (AppDestination) -> Unit,
     onOpenMembership: () -> Unit,
     modifier: Modifier = Modifier
@@ -268,7 +270,11 @@ fun TailorScreen(
                             onToggleDensity = onToggleDensity,
                             onCopy = {
                                 clipboard.setText(AnnotatedString(pkg.tailoredResumePlainText))
-                                onShowMessage("Tailored CV copied to clipboard.")
+                                onNotifyAction(
+                                    "Tailored CV Copied",
+                                    "Copied tailored CV for ${pkg.jobTitle} to clipboard.",
+                                    ZapNotificationCategory.TAILOR
+                                )
                             },
                             onExportPdf = {
                                 NativePdfExporter.exportTailoredResumePdf(
@@ -277,7 +283,14 @@ fun TailorScreen(
                                     jobTitle = pkg.jobTitle,
                                     density = tailorState.resumeDensity
                                 ).fold(
-                                    onSuccess = { uri -> NativePdfExporter.launchPdfViewerOrShare(context, uri) },
+                                    onSuccess = { uri ->
+                                        onNotifyAction(
+                                            "CV Downloaded as PDF",
+                                            "Saved tailored A4 PDF resume for ${pkg.jobTitle}.",
+                                            ZapNotificationCategory.DOWNLOAD
+                                        )
+                                        NativePdfExporter.launchPdfViewerOrShare(context, uri)
+                                    },
                                     onFailure = { err -> onShowMessage(err.localizedMessage ?: "PDF export failed.") }
                                 )
                             }
@@ -290,7 +303,11 @@ fun TailorScreen(
                             onSelectTone = onRegenerateTone,
                             onCopy = {
                                 clipboard.setText(AnnotatedString(tailorState.editableCoverLetter))
-                                onShowMessage("Cover Letter copied.")
+                                onNotifyAction(
+                                    "Cover Letter Copied",
+                                    "Copied tailored cover letter for ${pkg.jobTitle} to clipboard.",
+                                    ZapNotificationCategory.TAILOR
+                                )
                             },
                             onExportPdf = {
                                 NativePdfExporter.exportTextDocumentPdf(
@@ -300,7 +317,14 @@ fun TailorScreen(
                                     bodyText = tailorState.editableCoverLetter,
                                     fileNamePrefix = "ZapApply_CoverLetter"
                                 ).fold(
-                                    onSuccess = { uri -> NativePdfExporter.launchPdfViewerOrShare(context, uri) },
+                                    onSuccess = { uri ->
+                                        onNotifyAction(
+                                            "Cover Letter Downloaded",
+                                            "Saved A4 PDF cover letter for ${pkg.jobTitle}.",
+                                            ZapNotificationCategory.DOWNLOAD
+                                        )
+                                        NativePdfExporter.launchPdfViewerOrShare(context, uri)
+                                    },
                                     onFailure = { err -> onShowMessage(err.localizedMessage ?: "PDF export failed.") }
                                 )
                             }
@@ -318,7 +342,11 @@ fun TailorScreen(
                                     }
                                 }
                                 clipboard.setText(AnnotatedString(combined.trim()))
-                                onShowMessage("STAR Personal Statement copied.")
+                                onNotifyAction(
+                                    "STAR Statement Copied",
+                                    "Copied STAR statements for ${pkg.jobTitle} to clipboard.",
+                                    ZapNotificationCategory.TAILOR
+                                )
                             },
                             onExportPdf = {
                                 NativePdfExporter.exportStarStatementPdf(
@@ -327,7 +355,14 @@ fun TailorScreen(
                                     jobTitle = pkg.jobTitle,
                                     criteria = pkg.starStatements
                                 ).fold(
-                                    onSuccess = { uri -> NativePdfExporter.launchPdfViewerOrShare(context, uri) },
+                                    onSuccess = { uri ->
+                                        onNotifyAction(
+                                            "STAR Statement Downloaded",
+                                            "Saved A4 PDF STAR statement for ${pkg.jobTitle}.",
+                                            ZapNotificationCategory.DOWNLOAD
+                                        )
+                                        NativePdfExporter.launchPdfViewerOrShare(context, uri)
+                                    },
                                     onFailure = { err -> onShowMessage(err.localizedMessage ?: "PDF export failed.") }
                                 )
                             }

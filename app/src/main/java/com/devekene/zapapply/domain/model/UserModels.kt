@@ -58,7 +58,7 @@ data class UserSliceState(
     val tailorsUsedThisMonth: Int = 0
 ) {
     val fullName: String
-        get() = listOf(firstName, lastName).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Guest Candidate" }
+        get() = listOf(firstName, lastName).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Zap.AI Candidate" }
 
     val initials: String
         get() {

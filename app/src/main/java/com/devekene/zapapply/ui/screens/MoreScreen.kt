@@ -64,6 +64,7 @@ fun MoreScreen(
     onOpenTracker: () -> Unit,
     onOpenAccountDetails: () -> Unit,
     onOpenMembership: () -> Unit,
+    onOpenOnboarding: () -> Unit = {},
     onSelectDestination: (AppDestination) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -154,6 +155,18 @@ fun MoreScreen(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(userSlice.membershipTier.displayName)
                     }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = onOpenOnboarding,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, Slate200),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("more_app_tour_button")
+                ) {
+                    Text("Replay 4-Step App Tour", color = Indigo600)
                 }
             }
 

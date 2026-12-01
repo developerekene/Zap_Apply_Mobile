@@ -2,7 +2,9 @@ package com.devekene.zapapply
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.devekene.zapapply.ui.screens.SplashConstants
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -17,5 +19,10 @@ class ZapApplyRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         assertEquals("com.devekene.zapapply", context.packageName)
         assertEquals("Zap Apply", context.getString(R.string.app_name))
+    }
+
+    @Test
+    fun `verifies splash screen duration is at least 6 seconds`() {
+        assertTrue(SplashConstants.SPLASH_DURATION_MS >= 6_000L)
     }
 }

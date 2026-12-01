@@ -1,11 +1,15 @@
 package com.devekene.zapapply
 
+import android.Manifest
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,7 +26,9 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -36,17 +42,25 @@ import com.devekene.zapapply.data.ai.GeminiAiRepository
 import com.devekene.zapapply.data.firebase.ZapApplyFirestoreRepository
 import com.devekene.zapapply.data.firebase.authStateFlow
 import com.devekene.zapapply.data.firebase.configureAppCheck
+import com.devekene.zapapply.data.firebase.onGoogleSignInClicked
 import com.devekene.zapapply.data.firebase.signOutFromGoogleAndFirebase
+import com.devekene.zapapply.domain.util.NotificationHelper
+import com.devekene.zapapply.domain.util.ZapNotification
+import com.devekene.zapapply.domain.util.ZapNotificationCategory
 import com.devekene.zapapply.ui.components.AccountDetailsSheet
+import com.devekene.zapapply.ui.components.InAppNotificationBanner
 import com.devekene.zapapply.ui.components.MembershipDialog
+import com.devekene.zapapply.ui.components.NotificationsBottomSheet
 import com.devekene.zapapply.ui.components.ZapBottomNavigationBar
 import com.devekene.zapapply.ui.components.ZapNavigationRail
 import com.devekene.zapapply.ui.components.ZapTopAppBar
 import com.devekene.zapapply.ui.screens.AtsMatchScreen
-import com.devekene.zapapply.ui.screens.AuthScreen
 import com.devekene.zapapply.ui.screens.JobsScreen
 import com.devekene.zapapply.ui.screens.MoreScreen
+import com.devekene.zapapply.ui.screens.OnboardingScreen
 import com.devekene.zapapply.ui.screens.ProfileScreen
+import com.devekene.zapapply.ui.screens.SplashConstants
+import com.devekene.zapapply.ui.screens.SplashScreen
 import com.devekene.zapapply.ui.screens.TailorScreen
 import com.devekene.zapapply.ui.screens.TrackerScreen
 import com.devekene.zapapply.ui.state.AppDestination
@@ -57,6 +71,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
 
@@ -66,6 +81,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Step 1: Configure App Check with launch intent BEFORE setContent, ViewModels, or Firebase calls
         configureAppCheck(this, intent)
+        NotificationHelper.ensureChannel(this)
         enableEdgeToEdge()
         pendingDeepLink = intent?.dataString
 
@@ -91,35 +107,64 @@ fun AppNavigation(
     deepLinkUri: String?,
     onConsumeDeepLink: () -> Unit
 ) {
+    val context = LocalContext.current
     val auth = remember { Firebase.auth }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
     val user = currentUser
 
-    if (user == null) {
-        AuthScreen(onAuthSuccess = { /* authStateFlow updates automatically */ })
-    } else {
-        key(user.uid) {
-            ZapApplyAuthenticatedRoot(
-                firebaseUser = user,
-                deepLinkUri = deepLinkUri,
-                onConsumeDeepLink = onConsumeDeepLink
+    var splashFinished by rememberSaveable { mutableStateOf(false) }
+    var showOnboarding by rememberSaveable { mutableStateOf(true) }
+    var hasEnteredHome by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        if (!splashFinished) {
+            delay(SplashConstants.SPLASH_DURATION_MS)
+            splashFinished = true
+        }
+    }
+
+    when {
+        !splashFinished -> {
+            SplashScreen()
+        }
+        showOnboarding -> {
+            BackHandler(enabled = hasEnteredHome) {
+                showOnboarding = false
+            }
+            OnboardingScreen(
+                onFinishOnboarding = {
+                    hasEnteredHome = true
+                    showOnboarding = false
+                }
             )
+        }
+        else -> {
+            val sessionKey = user?.uid ?: "local"
+            key(sessionKey) {
+                ZapApplyHomeRoot(
+                    firebaseUser = user,
+                    deepLinkUri = deepLinkUri,
+                    onConsumeDeepLink = onConsumeDeepLink,
+                    onOpenOnboarding = { showOnboarding = true }
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun ZapApplyAuthenticatedRoot(
-    firebaseUser: FirebaseUser,
+private fun ZapApplyHomeRoot(
+    firebaseUser: FirebaseUser?,
     deepLinkUri: String?,
-    onConsumeDeepLink: () -> Unit
+    onConsumeDeepLink: () -> Unit,
+    onOpenOnboarding: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val viewModel: ZapApplyViewModel = viewModel(
-        key = firebaseUser.uid,
+        key = firebaseUser?.uid ?: "local",
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
@@ -130,10 +175,10 @@ private fun ZapApplyAuthenticatedRoot(
                 ZapApplyViewModel(
                     firestoreRepository = ZapApplyFirestoreRepository(db),
                     aiRepository = GeminiAiRepository(),
-                    currentUserId = firebaseUser.uid,
-                    initialDisplayName = firebaseUser.displayName.orEmpty(),
-                    initialEmail = firebaseUser.email.orEmpty(),
-                    initialAvatarUrl = firebaseUser.photoUrl?.toString().orEmpty()
+                    currentUserId = firebaseUser?.uid,
+                    initialDisplayName = firebaseUser?.displayName.orEmpty(),
+                    initialEmail = firebaseUser?.email.orEmpty(),
+                    initialAvatarUrl = firebaseUser?.photoUrl?.toString().orEmpty()
                 )
             }
         }
@@ -148,6 +193,45 @@ private fun ZapApplyAuthenticatedRoot(
 
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    var hasNotificationPermission by remember {
+        mutableStateOf(NotificationHelper.hasNotificationPermission(context))
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotificationPermission = granted || NotificationHelper.hasNotificationPermission(context)
+        if (granted) {
+            NotificationHelper.postSystemNotification(
+                context,
+                ZapNotification(
+                    title = "Push Notifications Enabled",
+                    message = "You will receive alerts for tailored CVs, PDF downloads, and account activity.",
+                    category = ZapNotificationCategory.AUTH
+                )
+            )
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        NotificationHelper.ensureChannel(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.systemNotificationEvents.collect { notification ->
+            NotificationHelper.postSystemNotification(context, notification)
+        }
+    }
+
+    LaunchedEffect(state.activeInAppBanner?.id) {
+        if (state.activeInAppBanner != null) {
+            delay(4_200L)
+            viewModel.dismissInAppBanner()
+        }
+    }
 
     LaunchedEffect(state.snackbarMessage) {
         val msg = state.snackbarMessage
@@ -174,9 +258,30 @@ private fun ZapApplyAuthenticatedRoot(
         }
     }
 
+    val performSignIn: () -> Unit = {
+        onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = { /* authStateFlow updates and switches session automatically */ },
+            onAuthError = { msg -> viewModel.showMessage(msg) },
+            scope = scope,
+            onAuthCancelled = {}
+        )
+    }
+
     val performLogout: () -> Unit = {
         viewModel.closeAccountDetailsSheet()
-        signOutFromGoogleAndFirebase(credentialManager, scope)
+        if (firebaseUser != null) {
+            NotificationHelper.postSystemNotification(
+                context,
+                ZapNotification(
+                    title = "Signed Out of Zap.AI",
+                    message = "You have safely signed out of your synced account.",
+                    category = ZapNotificationCategory.AUTH
+                )
+            )
+            signOutFromGoogleAndFirebase(credentialManager, scope)
+        }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(Slate100)) {
@@ -188,8 +293,11 @@ private fun ZapApplyAuthenticatedRoot(
             topBar = {
                 ZapTopAppBar(
                     userSlice = state.userSlice,
+                    unreadNotificationCount = state.unreadNotificationCount,
+                    onOpenNotifications = viewModel::openNotificationsSheet,
                     onOpenMembership = viewModel::openMembershipSheet,
                     onOpenAccountDetails = viewModel::openAccountDetailsSheet,
+                    onSignIn = performSignIn,
                     onLogout = performLogout
                 )
             },
@@ -227,6 +335,7 @@ private fun ZapApplyAuthenticatedRoot(
                             onRegenerateTone = viewModel::regenerateCoverLetterTone,
                             onSaveToTracker = viewModel::saveCurrentPackageToTracker,
                             onShowMessage = viewModel::showMessage,
+                            onNotifyAction = viewModel::notifyAction,
                             onSelectDestination = viewModel::selectDestination,
                             onOpenMembership = viewModel::openMembershipSheet
                         )
@@ -268,6 +377,7 @@ private fun ZapApplyAuthenticatedRoot(
                             onOpenTracker = { viewModel.selectDestination(AppDestination.TRACKER) },
                             onOpenAccountDetails = viewModel::openAccountDetailsSheet,
                             onOpenMembership = viewModel::openMembershipSheet,
+                            onOpenOnboarding = onOpenOnboarding,
                             onSelectDestination = viewModel::selectDestination
                         )
 
@@ -292,6 +402,13 @@ private fun ZapApplyAuthenticatedRoot(
                             onOpenMembership = viewModel::openMembershipSheet
                         )
                     }
+
+                    InAppNotificationBanner(
+                        notification = state.activeInAppBanner,
+                        onOpenCenter = viewModel::openNotificationsSheet,
+                        onDismiss = viewModel::dismissInAppBanner,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
                 }
             }
         }
@@ -303,6 +420,7 @@ private fun ZapApplyAuthenticatedRoot(
             onDismiss = viewModel::closeAccountDetailsSheet,
             onSaveNames = viewModel::updatePersonalNames,
             onUpgradeMembership = viewModel::openMembershipSheet,
+            onSignIn = performSignIn,
             onLogout = performLogout
         )
     }
@@ -314,6 +432,21 @@ private fun ZapApplyAuthenticatedRoot(
             onSelectCheckoutTier = viewModel::selectCheckoutTier,
             onConfirmPlan = viewModel::confirmMembershipUpgrade,
             onDismiss = viewModel::closeMembershipSheet
+        )
+    }
+
+    if (state.showNotificationsSheet) {
+        NotificationsBottomSheet(
+            notifications = state.notifications,
+            hasSystemPermission = hasNotificationPermission,
+            onRequestPermission = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            },
+            onMarkAllRead = viewModel::markAllNotificationsRead,
+            onClearAll = viewModel::clearAllNotifications,
+            onDismiss = viewModel::closeNotificationsSheet
         )
     }
 }
