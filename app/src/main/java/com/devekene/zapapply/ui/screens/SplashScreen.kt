@@ -121,30 +121,34 @@ fun SplashScreen(
             .testTag("splash_screen")
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Indigo500.copy(alpha = 0.42f),
-                        Color.Transparent
+            if (size.minDimension > 2f) {
+                val primaryRadius = (size.minDimension * 0.65f).coerceAtLeast(1f)
+                val accentRadius = (size.minDimension * 0.5f).coerceAtLeast(1f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Indigo500.copy(alpha = 0.42f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.5f, size.height * 0.38f),
+                        radius = primaryRadius
                     ),
                     center = Offset(size.width * 0.5f, size.height * 0.38f),
-                    radius = size.minDimension * 0.65f
-                ),
-                center = Offset(size.width * 0.5f, size.height * 0.38f),
-                radius = size.minDimension * 0.65f
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Emerald600.copy(alpha = 0.20f),
-                        Color.Transparent
+                    radius = primaryRadius
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Emerald600.copy(alpha = 0.20f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.85f, size.height * 0.82f),
+                        radius = accentRadius
                     ),
                     center = Offset(size.width * 0.85f, size.height * 0.82f),
-                    radius = size.minDimension * 0.5f
-                ),
-                center = Offset(size.width * 0.85f, size.height * 0.82f),
-                radius = size.minDimension * 0.5f
-            )
+                    radius = accentRadius
+                )
+            }
         }
 
         Column(

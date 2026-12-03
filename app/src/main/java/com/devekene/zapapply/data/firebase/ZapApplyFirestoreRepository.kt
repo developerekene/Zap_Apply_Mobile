@@ -48,18 +48,30 @@ data class ZapApplyUserDocument(
 )
 
 class ZapApplyFirestoreRepository(
-    private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val db: FirebaseFirestore?,
+    private val authOverride: FirebaseAuth? = null
 ) {
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        runCatching {
+            FirebaseFirestore.getInstance(
+                context.applicationContext.getString(R.string.firestore_database_id)
+            )
+        }.getOrNull()
     )
 
-    private fun userDocRef(userId: String) = db.collection("zapApply").document(userId)
+    private val auth: FirebaseAuth?
+        get() = authOverride ?: runCatching { Firebase.auth }.getOrNull()
+
+    private fun requireDb(): FirebaseFirestore =
+        db ?: error("Cloud sync is currently unavailable.")
+
+    private fun userDocRef(userId: String) = requireDb().collection("zapApply").document(userId)
 
     fun observeUserDocument(userId: String): Flow<ZapApplyUserDocument?> = flow {
+        if (db == null) {
+            emit(null)
+            return@flow
+        }
         require(userId.isNotBlank()) { "Authenticated userId is required." }
         val docRef = userDocRef(userId)
         emitAll(
@@ -77,7 +89,7 @@ class ZapApplyFirestoreRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                    if (exceptionToLog != null && auth?.currentUser?.uid == userId) {
                         handleFirestoreError(exceptionToLog, OperationType.GET, docRef.path)
                     }
                     throw error
@@ -91,9 +103,10 @@ class ZapApplyFirestoreRepository(
         email: String,
         avatarUrl: String
     ): Result<Unit> {
+        if (db == null) return Result.failure(IllegalStateException("Cloud sync is unavailable."))
         val docRef = userDocRef(userId)
         return try {
-            val currentUid = auth.currentUser?.uid
+            val currentUid = auth?.currentUser?.uid
                 ?: error("User must be signed in with Google before accessing Firestore.")
             check(currentUid == userId) { "Signed-in user mismatch." }
 
@@ -150,9 +163,10 @@ class ZapApplyFirestoreRepository(
         lastName: String,
         contact: ContactInfo
     ): Result<Unit> {
+        if (db == null) return Result.failure(IllegalStateException("Cloud sync is unavailable."))
         val docRef = userDocRef(userId)
         return try {
-            val uid = auth.currentUser?.uid ?: error("User must be signed in.")
+            val uid = auth?.currentUser?.uid ?: error("User must be signed in.")
             check(uid == userId) { "Cross-user write blocked." }
             docRef.update(
                 mapOf(
@@ -170,9 +184,10 @@ class ZapApplyFirestoreRepository(
     }
 
     suspend fun updateMembershipTier(userId: String, tier: MembershipTier): Result<Unit> {
+        if (db == null) return Result.failure(IllegalStateException("Cloud sync is unavailable."))
         val docRef = userDocRef(userId)
         return try {
-            val uid = auth.currentUser?.uid ?: error("User must be signed in.")
+            val uid = auth?.currentUser?.uid ?: error("User must be signed in.")
             check(uid == userId) { "Cross-user write blocked." }
             docRef.update(
                 mapOf(
@@ -190,9 +205,10 @@ class ZapApplyFirestoreRepository(
     }
 
     suspend fun incrementTailorUsage(userId: String): Result<Unit> {
+        if (db == null) return Result.failure(IllegalStateException("Cloud sync is unavailable."))
         val docRef = userDocRef(userId)
         return try {
-            val uid = auth.currentUser?.uid ?: error("User must be signed in.")
+            val uid = auth?.currentUser?.uid ?: error("User must be signed in.")
             check(uid == userId) { "Cross-user write blocked." }
             docRef.update(
                 mapOf(
@@ -216,9 +232,10 @@ class ZapApplyFirestoreRepository(
         attachment: CvAttachmentMeta?,
         rawCvText: String
     ): Result<Unit> {
+        if (db == null) return Result.failure(IllegalStateException("Cloud sync is unavailable."))
         val docRef = userDocRef(userId)
         return try {
-            val uid = auth.currentUser?.uid ?: error("User must be signed in.")
+            val uid = auth?.currentUser?.uid ?: error("User must be signed in.")
             check(uid == userId) { "Cross-user write blocked." }
 
             val updates = mutableMapOf<String, Any>(
@@ -256,9 +273,10 @@ class ZapApplyFirestoreRepository(
     }
 
     suspend fun saveAtsMatchInformation(userId: String, audit: AtsAuditReport): Result<Unit> {
+        if (db == null) return Result.failure(IllegalStateException("Cloud sync is unavailable."))
         val docRef = userDocRef(userId)
         return try {
-            val uid = auth.currentUser?.uid ?: error("User must be signed in.")
+            val uid = auth?.currentUser?.uid ?: error("User must be signed in.")
             check(uid == userId) { "Cross-user write blocked." }
             docRef.update(
                 mapOf(
@@ -276,9 +294,10 @@ class ZapApplyFirestoreRepository(
     }
 
     suspend fun saveTrackerInformation(userId: String, applications: List<TrackedApplication>): Result<Unit> {
+        if (db == null) return Result.failure(IllegalStateException("Cloud sync is unavailable."))
         val docRef = userDocRef(userId)
         return try {
-            val uid = auth.currentUser?.uid ?: error("User must be signed in.")
+            val uid = auth?.currentUser?.uid ?: error("User must be signed in.")
             check(uid == userId) { "Cross-user write blocked." }
             val mapped = applications.take(100).map(::trackedAppToMap)
             docRef.update(

@@ -79,10 +79,25 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Step 1: Configure App Check with launch intent BEFORE setContent, ViewModels, or Firebase calls
-        configureAppCheck(this, intent)
-        NotificationHelper.ensureChannel(this)
-        enableEdgeToEdge()
+        runCatching { enableEdgeToEdge() }
+            .onFailure { android.util.Log.w("MainActivity", "enableEdgeToEdge skipped: ${it.message}") }
+        try {
+            if (com.google.firebase.FirebaseApp.getApps(this).isEmpty()) {
+                com.google.firebase.FirebaseApp.initializeApp(this)
+            }
+        } catch (t: Throwable) {
+            android.util.Log.e("MainActivity", "FirebaseApp initializeApp error", t)
+        }
+        try {
+            configureAppCheck(this, intent)
+        } catch (t: Throwable) {
+            android.util.Log.e("MainActivity", "configureAppCheck error", t)
+        }
+        try {
+            NotificationHelper.ensureChannel(this)
+        } catch (t: Throwable) {
+            android.util.Log.e("MainActivity", "NotificationHelper ensureChannel error", t)
+        }
         pendingDeepLink = intent?.dataString
 
         setContent {
@@ -97,7 +112,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        configureAppCheck(this, intent)
+        try {
+            configureAppCheck(this, intent)
+        } catch (t: Throwable) {
+            android.util.Log.e("MainActivity", "configureAppCheck onNewIntent error", t)
+        }
         pendingDeepLink = intent.dataString
     }
 }
@@ -107,9 +126,11 @@ fun AppNavigation(
     deepLinkUri: String?,
     onConsumeDeepLink: () -> Unit
 ) {
-    val context = LocalContext.current
-    val auth = remember { Firebase.auth }
-    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    val auth = remember { runCatching { Firebase.auth }.getOrNull() }
+    val authFlow = remember(auth) { auth?.authStateFlow() ?: kotlinx.coroutines.flow.flowOf(null) }
+    val currentUser by authFlow.collectAsStateWithLifecycle(
+        initialValue = runCatching { auth?.currentUser }.getOrNull()
+    )
     val user = currentUser
 
     var splashFinished by rememberSaveable { mutableStateOf(false) }
@@ -170,8 +191,12 @@ private fun ZapApplyHomeRoot(
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val db = runCatching {
+                    val databaseId = app.getString(R.string.firestore_database_id)
+                    FirebaseFirestore.getInstance(databaseId)
+                }.getOrElse {
+                    runCatching { FirebaseFirestore.getInstance() }.getOrNull()
+                }
                 ZapApplyViewModel(
                     firestoreRepository = ZapApplyFirestoreRepository(db),
                     aiRepository = GeminiAiRepository(),
