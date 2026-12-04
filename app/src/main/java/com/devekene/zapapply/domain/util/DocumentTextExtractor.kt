@@ -3,11 +3,16 @@ package com.devekene.zapapply.domain.util
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.util.Locale
 import java.util.zip.ZipInputStream
 
@@ -50,7 +55,11 @@ object DocumentTextExtractor {
                     bytes.toString(Charsets.UTF_8)
                 }
                 lowerName.endsWith(".pdf") || mimeType.contains("pdf") -> {
-                    extractBasicPdfText(bytes)
+                    val basicText = extractBasicPdfText(bytes)
+                    if (basicText.count { it.isLetter() } < 80) {
+                        bitmap = renderPdfPagesBitmap(context, bytes)
+                    }
+                    basicText
                 }
                 mimeType.startsWith("image/") ||
                     lowerName.endsWith(".png") ||
@@ -74,6 +83,58 @@ object DocumentTextExtractor {
             )
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    private fun renderPdfPagesBitmap(context: Context, bytes: ByteArray): Bitmap? {
+        if (bytes.isEmpty()) return null
+        val tempFile = File.createTempFile("zap_cv_pdf_", ".pdf", context.cacheDir)
+        var pfd: ParcelFileDescriptor? = null
+        var renderer: PdfRenderer? = null
+        return try {
+            tempFile.writeBytes(bytes)
+            pfd = ParcelFileDescriptor.open(tempFile, ParcelFileDescriptor.MODE_READ_ONLY)
+            renderer = PdfRenderer(pfd)
+            val totalPages = renderer.pageCount.coerceAtMost(2)
+            if (totalPages <= 0) return null
+
+            val renderedPages = mutableListOf<Bitmap>()
+            val targetWidth = 1240
+            for (index in 0 until totalPages) {
+                renderer.openPage(index).use { page ->
+                    val scale = targetWidth.toFloat() / page.width.coerceAtLeast(1).toFloat()
+                    val width = targetWidth
+                    val height = (page.height * scale).toInt().coerceIn(200, 1800)
+                    val pageBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    val canvas = Canvas(pageBitmap)
+                    canvas.drawColor(Color.WHITE)
+                    page.render(pageBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    renderedPages.add(pageBitmap)
+                }
+            }
+
+            if (renderedPages.size == 1) {
+                renderedPages.first()
+            } else {
+                val combinedWidth = renderedPages.maxOf { it.width }
+                val combinedHeight = renderedPages.sumOf { it.height }
+                val combined = Bitmap.createBitmap(combinedWidth, combinedHeight, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(combined)
+                canvas.drawColor(Color.WHITE)
+                var yOffset = 0f
+                renderedPages.forEach { bmp ->
+                    canvas.drawBitmap(bmp, 0f, yOffset, null)
+                    yOffset += bmp.height
+                    bmp.recycle()
+                }
+                combined
+            }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { renderer?.close() }
+            runCatching { pfd?.close() }
+            runCatching { tempFile.delete() }
         }
     }
 

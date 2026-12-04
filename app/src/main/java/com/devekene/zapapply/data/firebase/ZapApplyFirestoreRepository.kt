@@ -53,6 +53,7 @@ class ZapApplyFirestoreRepository(
 ) {
     constructor(context: Context) : this(
         runCatching {
+            ensureFirebaseInitialized(context)
             FirebaseFirestore.getInstance(
                 context.applicationContext.getString(R.string.firestore_database_id)
             )

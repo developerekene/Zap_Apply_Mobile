@@ -30,17 +30,8 @@ import kotlinx.coroutines.withContext
 private const val TAG = "Auth"
 
 internal fun resolveDefaultWebClientId(context: Context): String? {
-    return try {
-        val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
-        if (resId != 0) {
-            context.getString(resId).takeIf { it.isNotBlank() }
-        } else {
-            null
-        }
-    } catch (e: Exception) {
-        Log.w(TAG, "Failed to resolve default_web_client_id: ${e.message}")
-        null
-    }
+    return resolveStringResource(context, "default_web_client_id")
+        ?: resolveStringResource(context, "fallback_web_client_id")
 }
 
 fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
@@ -58,7 +49,8 @@ fun attemptAutoSignIn(
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope
 ) {
-    val existingUser = Firebase.auth.currentUser
+    ensureFirebaseInitialized(context)
+    val existingUser = runCatching { Firebase.auth.currentUser }.getOrNull()
     if (existingUser != null) {
         onAuthSuccess(existingUser)
         return
@@ -112,6 +104,7 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {}
 ) {
+    ensureFirebaseInitialized(context)
     val clientId = resolveDefaultWebClientId(context)
     if (clientId.isNullOrBlank()) {
         onAuthError("Google Sign-In configuration missing: default_web_client_id not found")

@@ -42,6 +42,7 @@ import com.devekene.zapapply.data.ai.GeminiAiRepository
 import com.devekene.zapapply.data.firebase.ZapApplyFirestoreRepository
 import com.devekene.zapapply.data.firebase.authStateFlow
 import com.devekene.zapapply.data.firebase.configureAppCheck
+import com.devekene.zapapply.data.firebase.ensureFirebaseInitialized
 import com.devekene.zapapply.data.firebase.onGoogleSignInClicked
 import com.devekene.zapapply.data.firebase.signOutFromGoogleAndFirebase
 import com.devekene.zapapply.domain.util.NotificationHelper
@@ -81,13 +82,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         runCatching { enableEdgeToEdge() }
             .onFailure { android.util.Log.w("MainActivity", "enableEdgeToEdge skipped: ${it.message}") }
-        try {
-            if (com.google.firebase.FirebaseApp.getApps(this).isEmpty()) {
-                com.google.firebase.FirebaseApp.initializeApp(this)
-            }
-        } catch (t: Throwable) {
-            android.util.Log.e("MainActivity", "FirebaseApp initializeApp error", t)
-        }
+        ensureFirebaseInitialized(this)
         try {
             configureAppCheck(this, intent)
         } catch (t: Throwable) {
@@ -126,7 +121,11 @@ fun AppNavigation(
     deepLinkUri: String?,
     onConsumeDeepLink: () -> Unit
 ) {
-    val auth = remember { runCatching { Firebase.auth }.getOrNull() }
+    val navContext = LocalContext.current
+    val auth = remember(navContext) {
+        ensureFirebaseInitialized(navContext)
+        runCatching { Firebase.auth }.getOrNull()
+    }
     val authFlow = remember(auth) { auth?.authStateFlow() ?: kotlinx.coroutines.flow.flowOf(null) }
     val currentUser by authFlow.collectAsStateWithLifecycle(
         initialValue = runCatching { auth?.currentUser }.getOrNull()
@@ -191,6 +190,7 @@ private fun ZapApplyHomeRoot(
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
+                ensureFirebaseInitialized(app)
                 val db = runCatching {
                     val databaseId = app.getString(R.string.firestore_database_id)
                     FirebaseFirestore.getInstance(databaseId)
@@ -199,7 +199,7 @@ private fun ZapApplyHomeRoot(
                 }
                 ZapApplyViewModel(
                     firestoreRepository = ZapApplyFirestoreRepository(db),
-                    aiRepository = GeminiAiRepository(),
+                    aiRepository = GeminiAiRepository(app.applicationContext),
                     currentUserId = firebaseUser?.uid,
                     initialDisplayName = firebaseUser?.displayName.orEmpty(),
                     initialEmail = firebaseUser?.email.orEmpty(),

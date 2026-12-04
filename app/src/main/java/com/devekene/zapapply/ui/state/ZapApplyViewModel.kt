@@ -184,11 +184,17 @@ class ZapApplyViewModel(
             MainTab.PROFILE -> AppDestination.PROFILE
             MainTab.MORE -> AppDestination.MORE
         }
-        _uiState.update { it.copy(activeDestination = dest) }
+        selectDestination(dest)
     }
 
     fun selectDestination(destination: AppDestination) {
         _uiState.update { it.copy(activeDestination = destination) }
+        if (destination == AppDestination.JOBS) {
+            val jobsState = _uiState.value.jobsState
+            if (jobsState.jobs.isEmpty() && !jobsState.isSearching && jobsState.errorMessage == null) {
+                searchJobs()
+            }
+        }
     }
 
     fun handleDeepLink(uriString: String?) {

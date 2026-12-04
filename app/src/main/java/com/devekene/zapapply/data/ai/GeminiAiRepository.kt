@@ -1,7 +1,9 @@
 package com.devekene.zapapply.data.ai
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
+import com.devekene.zapapply.data.firebase.ensureFirebaseInitialized
 import com.devekene.zapapply.domain.model.AtsAuditReport
 import com.devekene.zapapply.domain.model.ComplianceCheckItem
 import com.devekene.zapapply.domain.model.ContactInfo
@@ -23,12 +25,21 @@ import com.devekene.zapapply.domain.model.VerifiedExperience
 import com.devekene.zapapply.domain.model.WorkMode
 import com.devekene.zapapply.domain.util.ExperienceCalculator
 import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
@@ -37,10 +48,28 @@ import java.util.Locale
 import java.util.UUID
 
 private const val TAG = "GeminiAiRepository"
-private const val MODEL_NAME = "gemini-3.8-flash"
-private const val AI_TIMEOUT_MS = 60_000L
+private const val PRIMARY_MODEL_NAME = "gemini-4-hydrogen"
+private const val FALLBACK_MODEL_NAME = "gemini-3.5-flash-lite"
+private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
 
-class GeminiAiRepository : AiRepository {
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+    "unavailable",
+    "overloaded",
+    "high demand",
+    "resource exhausted",
+    "resource_exhausted",
+    "quota",
+    "rate limit",
+    "too many requests",
+    "deadline exceeded",
+)
+
+class GeminiAiRepository(
+    private val appContext: Context? = null
+) : AiRepository {
 
     private val resumeParseSchema = Schema.obj(
         properties = mapOf(
@@ -194,38 +223,132 @@ class GeminiAiRepository : AiRepository {
         )
     )
 
-    private val resumeModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = MODEL_NAME,
+    private fun ensureFirebaseReady() {
+        appContext?.let(::ensureFirebaseInitialized)
+    }
+
+    private fun createStructuredModel(
+        modelName: String,
+        level: ThinkingLevel,
+        schema: Schema,
+        tokensLimit: Int = 8192
+    ): GenerativeModel {
+        ensureFirebaseReady()
+        return Firebase.ai.generativeModel(
+            modelName = modelName,
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
-                responseSchema = resumeParseSchema
+                responseSchema = schema
+                maxOutputTokens = tokensLimit
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = level
+                }
             }
         )
     }
 
-    private val tailorModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = MODEL_NAME,
+    private fun createTextModel(
+        modelName: String,
+        level: ThinkingLevel,
+        tokensLimit: Int = 4096
+    ): GenerativeModel {
+        ensureFirebaseReady()
+        return Firebase.ai.generativeModel(
+            modelName = modelName,
             generationConfig = generationConfig {
-                responseMimeType = "application/json"
-                responseSchema = tailorSchema
+                maxOutputTokens = tokensLimit
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = level
+                }
             }
         )
     }
 
-    private val jobsModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = MODEL_NAME,
-            generationConfig = generationConfig {
-                responseMimeType = "application/json"
-                responseSchema = jobsSchema
-            }
-        )
+    private val primaryResumeModel by lazy {
+        createStructuredModel(PRIMARY_MODEL_NAME, ThinkingLevel.LOW, resumeParseSchema)
+    }
+    private val fallbackResumeModel by lazy {
+        createStructuredModel(FALLBACK_MODEL_NAME, ThinkingLevel.MINIMAL, resumeParseSchema)
     }
 
-    private val textStreamModel by lazy {
-        Firebase.ai.generativeModel(modelName = MODEL_NAME)
+    private val primaryTailorModel by lazy {
+        createStructuredModel(PRIMARY_MODEL_NAME, ThinkingLevel.LOW, tailorSchema)
+    }
+    private val fallbackTailorModel by lazy {
+        createStructuredModel(FALLBACK_MODEL_NAME, ThinkingLevel.MINIMAL, tailorSchema)
+    }
+
+    private val primaryJobsModel by lazy {
+        createStructuredModel(PRIMARY_MODEL_NAME, ThinkingLevel.LOW, jobsSchema)
+    }
+    private val fallbackJobsModel by lazy {
+        createStructuredModel(FALLBACK_MODEL_NAME, ThinkingLevel.MINIMAL, jobsSchema)
+    }
+
+    private val primaryTextStreamModel by lazy {
+        createTextModel(PRIMARY_MODEL_NAME, ThinkingLevel.LOW)
+    }
+    private val fallbackTextStreamModel by lazy {
+        createTextModel(FALLBACK_MODEL_NAME, ThinkingLevel.MINIMAL)
+    }
+
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) {
+            return true
+        }
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase(Locale.US)
+            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+                return false
+            }
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+        }
+        return false
+    }
+
+    private suspend fun <T> runWithFallback(
+        primary: GenerativeModel,
+        fallback: GenerativeModel,
+        block: suspend (GenerativeModel) -> T
+    ): T {
+        ensureFirebaseReady()
+        try {
+            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) {
+                throw e
+            }
+            Log.w(TAG, "Primary model hit transient error; falling back", e)
+        }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+    }
+
+    private suspend fun GenerativeModel.collectStreamText(prompt: String): String {
+        val sb = StringBuilder()
+        generateContentStream(prompt).collect { chunk ->
+            val delta = chunk.text
+            if (!delta.isNullOrEmpty()) {
+                sb.append(delta)
+            }
+        }
+        return sb.toString()
+    }
+
+    private suspend fun GenerativeModel.collectStreamText(prompt: Content): String {
+        val sb = StringBuilder()
+        generateContentStream(prompt).collect { chunk ->
+            val delta = chunk.text
+            if (!delta.isNullOrEmpty()) {
+                sb.append(delta)
+            }
+        }
+        return sb.toString()
     }
 
     override suspend fun parseResume(
@@ -245,9 +368,9 @@ class GeminiAiRepository : AiRepository {
         """.trimIndent()
 
         return try {
-            val response = withTimeout(AI_TIMEOUT_MS) {
+            val jsonText = runWithFallback(primaryResumeModel, fallbackResumeModel) { model ->
                 if (imageBitmap != null) {
-                    resumeModel.generateContent(
+                    model.collectStreamText(
                         content {
                             image(imageBitmap)
                             text(instructions)
@@ -255,14 +378,16 @@ class GeminiAiRepository : AiRepository {
                         }
                     )
                 } else {
-                    resumeModel.generateContent("$instructions\n\nRESUME TEXT:\n${rawText.take(25_000)}")
+                    model.collectStreamText("$instructions\n\nRESUME TEXT:\n${rawText.take(25_000)}")
                 }
             }
-            val jsonText = response.text ?: return Result.failure(IllegalStateException("Gemini returned an empty response."))
+            if (jsonText.isBlank()) {
+                return Result.failure(IllegalStateException("Gemini returned an empty response."))
+            }
             Result.success(parseResumeJson(JSONObject(jsonText)))
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Resume parsing timed out", e)
-            Result.failure(Exception("CV parsing timed out after 60 seconds. Please try again."))
+            Result.failure(Exception("CV parsing timed out. Please try again."))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -313,15 +438,17 @@ class GeminiAiRepository : AiRepository {
             """.trimIndent()
 
             onStageProgress(TailorStage.MATCHING_EXPERIENCE)
-            val response = withTimeout(AI_TIMEOUT_MS) {
+            val jsonText = runWithFallback(primaryTailorModel, fallbackTailorModel) { model ->
                 onStageProgress(TailorStage.TAILORING_RESUME)
-                val res = tailorModel.generateContent(prompt)
+                val out = model.collectStreamText(prompt)
                 onStageProgress(TailorStage.DRAFTING_LETTERS)
-                res
+                out
             }
 
             onStageProgress(TailorStage.AUDITING_SCORE)
-            val jsonText = response.text ?: return Result.failure(IllegalStateException("Gemini returned an empty response."))
+            if (jsonText.isBlank()) {
+                return Result.failure(IllegalStateException("Gemini returned an empty response."))
+            }
             val json = JSONObject(jsonText)
 
             val jobTitle = json.optString("jobTitle").ifBlank { "Target Role" }
@@ -408,7 +535,7 @@ class GeminiAiRepository : AiRepository {
             Result.success(pkg)
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Tailoring timed out", e)
-            Result.failure(Exception("Tailoring timed out after 60 seconds. Please try again."))
+            Result.failure(Exception("Tailoring timed out. Please try again."))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -436,13 +563,9 @@ class GeminiAiRepository : AiRepository {
         """.trimIndent()
 
         return try {
-            val sb = StringBuilder()
-            withTimeout(AI_TIMEOUT_MS) {
-                textStreamModel.generateContentStream(prompt).collect { chunk ->
-                    sb.append(chunk.text.orEmpty())
-                }
+            val resultText = runWithFallback(primaryTextStreamModel, fallbackTextStreamModel) { model ->
+                model.collectStreamText(prompt).trim()
             }
-            val resultText = sb.toString().trim()
             if (resultText.isBlank()) {
                 Result.failure(IllegalStateException("Gemini returned an empty cover letter."))
             } else {
@@ -483,10 +606,12 @@ class GeminiAiRepository : AiRepository {
         """.trimIndent()
 
         return try {
-            val response = withTimeout(AI_TIMEOUT_MS) {
-                jobsModel.generateContent(prompt)
+            val jsonText = runWithFallback(primaryJobsModel, fallbackJobsModel) { model ->
+                model.collectStreamText(prompt)
             }
-            val jsonText = response.text ?: return Result.failure(IllegalStateException("Gemini returned empty job results."))
+            if (jsonText.isBlank()) {
+                return Result.failure(IllegalStateException("Gemini returned empty job results."))
+            }
             val json = JSONObject(jsonText)
 
             val encRole = URLEncoder.encode(role, "UTF-8")

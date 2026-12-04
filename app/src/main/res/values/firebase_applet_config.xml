@@ -2,4 +2,10 @@
 <resources>
     <string name="firestore_database_id" translatable="false">ai-studio-android-zapapply-2fffbc1c-4fe3-4961-bda3-250b94f1bb31</string>
     <string name="recaptcha_site_key" translatable="false">6LcRuzouAAAAAB7AGw2TT2ppstf1h8Wr6-d-oGPp</string>
+    <string name="fallback_firebase_app_id" translatable="false">1:172003627306:android:f583740c4683b4c5bc8e53</string>
+    <string name="fallback_firebase_api_key" translatable="false">AIzaSyAMg0CamhkG6grBNw6xFslq5ni2k00JA-s</string>
+    <string name="fallback_firebase_project_id" translatable="false">systems-0ne</string>
+    <string name="fallback_firebase_gcm_sender_id" translatable="false">172003627306</string>
+    <string name="fallback_firebase_storage_bucket" translatable="false">systems-0ne.firebasestorage.app</string>
+    <string name="fallback_web_client_id" translatable="false">172003627306-rj3a4sma4f51h1phlh6mmctg0c91hc1c.apps.googleusercontent.com</string>
 </resources>
