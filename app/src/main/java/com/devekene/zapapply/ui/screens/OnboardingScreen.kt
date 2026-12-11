@@ -133,12 +133,12 @@ private val zapOnboardingPages = listOf(
     ),
     OnboardingPageData(
         stepLabel = "04 / TRACKER PIPELINE",
-        title = "Cloud-Synced Career Pipeline",
+        title = "Smart Career Pipeline",
         description = "Save every tailored CV package, track application statuses from Saved to Offer, and keep interview notes organized inside your Zap Apply workspace.",
         highlights = listOf(
             "Saved, Applied, Interview & Offer stages",
             "Reopen any tailored package anytime",
-            "Real-time Firestore cloud sync"
+            "Saved profile & application history"
         ),
         icon = Icons.Outlined.TrackChanges,
         accentColor = Amber700,

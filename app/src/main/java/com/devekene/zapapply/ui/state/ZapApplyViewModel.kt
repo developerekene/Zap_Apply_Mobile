@@ -1,10 +1,10 @@
 package com.devekene.zapapply.ui.state
 
-import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.devekene.zapapply.data.ai.AiRepository
-import com.devekene.zapapply.data.firebase.ZapApplyFirestoreRepository
+import com.devekene.zapapply.data.local.LocalWorkspaceRepository
+import com.devekene.zapapply.data.local.LocalWorkspaceSnapshot
 import com.devekene.zapapply.domain.model.ApplicationStatus
 import com.devekene.zapapply.domain.model.AtsAuditReport
 import com.devekene.zapapply.domain.model.AuthProvider
@@ -27,35 +27,24 @@ import com.devekene.zapapply.domain.util.ExtractedDocument
 import com.devekene.zapapply.domain.util.SampleCvFixtures
 import com.devekene.zapapply.domain.util.ZapNotification
 import com.devekene.zapapply.domain.util.ZapNotificationCategory
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
 
-private const val TAG = "ZapApplyViewModel"
-
 class ZapApplyViewModel(
-    private val firestoreRepository: ZapApplyFirestoreRepository,
-    private val aiRepository: AiRepository,
-    private val currentUserId: String?,
-    private val initialDisplayName: String,
-    private val initialEmail: String,
-    private val initialAvatarUrl: String
+    private val workspaceRepository: LocalWorkspaceRepository,
+    private val aiRepository: AiRepository
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(
-        ZapApplyRootUiState(
-            userSlice = buildInitialUserSlice(currentUserId, initialDisplayName, initialEmail, initialAvatarUrl)
-        )
-    )
+    private val _uiState = MutableStateFlow(ZapApplyRootUiState())
     val uiState: StateFlow<ZapApplyRootUiState> = _uiState.asStateFlow()
 
     private val _systemNotificationEvents = MutableSharedFlow<ZapNotification>(extraBufferCapacity = 32)
@@ -64,116 +53,72 @@ class ZapApplyViewModel(
     private var hasNotifiedSessionWelcome = false
 
     init {
-        initializeAndObserveUserDocument()
-        recomputeLiveAtsAudit()
-        notifySessionSignedIn()
+        loadSavedWorkspace()
     }
 
-    private fun buildInitialUserSlice(
-        userId: String?,
-        displayName: String,
-        email: String,
-        avatarUrl: String
-    ): UserSliceState {
-        if (userId.isNullOrBlank()) {
-            return UserSliceState(
+    private fun loadSavedWorkspace() {
+        val saved = workspaceRepository.loadWorkspace()
+        val verified = ExperienceCalculator.calculateVerifiedExperience(saved.resumeData.experience)
+        val roleHint = saved.resumeData.experience.firstOrNull()?.role.orEmpty()
+        val locHint = saved.resumeData.contact.location
+
+        val effectiveUser = if (saved.userSlice.isAuthenticated) {
+            saved.userSlice
+        } else {
+            UserSliceState(
                 isAuthenticated = false,
-                firstName = "Zap.AI",
-                lastName = "Candidate",
-                email = "Local workspace • Sign in with Google to sync",
-                registrationDate = ExperienceCalculator.todayIsoDate(),
-                membershipTier = MembershipTier.SILVER,
-                provider = AuthProvider.GOOGLE,
-                avatarUrl = ""
+                firstName = saved.userSlice.firstName,
+                lastName = saved.userSlice.lastName,
+                email = saved.userSlice.email,
+                registrationDate = saved.userSlice.registrationDate.ifBlank { ExperienceCalculator.todayIsoDate() },
+                membershipTier = saved.userSlice.membershipTier,
+                provider = AuthProvider.EMAIL,
+                tailorsUsedThisMonth = saved.userSlice.tailorsUsedThisMonth
             )
         }
-        val parts = displayName.trim().split(Regex("""\s+""")).filter { it.isNotBlank() }
-        return UserSliceState(
-            isAuthenticated = true,
-            firstName = parts.firstOrNull().orEmpty(),
-            lastName = parts.drop(1).joinToString(" "),
-            email = email,
-            registrationDate = ExperienceCalculator.todayIsoDate(),
-            membershipTier = MembershipTier.SILVER,
-            provider = AuthProvider.GOOGLE,
-            avatarUrl = avatarUrl
-        )
+
+        _uiState.update { state ->
+            state.copy(
+                isSyncingProfile = false,
+                syncError = null,
+                userSlice = effectiveUser,
+                profileState = state.profileState.copy(
+                    resumeData = saved.resumeData,
+                    attachment = saved.attachment,
+                    rawCvText = saved.rawCvText,
+                    verifiedExperience = verified
+                ),
+                jobsState = state.jobsState.copy(
+                    roleQuery = roleHint,
+                    locationQuery = locHint
+                ),
+                trackerState = state.trackerState.copy(
+                    applications = saved.trackedApplications
+                ),
+                liveAtsAudit = saved.liveAtsAudit,
+                notifications = saved.notifications
+            )
+        }
+
+        if (saved.liveAtsAudit.overallScore == 0 && saved.liveAtsAudit.matchedKeywords.isEmpty()) {
+            recomputeLiveAtsAudit(persist = false)
+        }
+        notifySessionWelcome()
     }
 
-    private fun initializeAndObserveUserDocument() {
-        val uid = currentUserId
-        if (uid.isNullOrBlank()) {
-            _uiState.update { it.copy(isSyncingProfile = false, syncError = null) }
-            return
-        }
-        viewModelScope.launch {
-            val initResult = firestoreRepository.ensureUserDocumentExists(
-                userId = uid,
-                displayName = initialDisplayName,
-                email = initialEmail,
-                avatarUrl = initialAvatarUrl
-            )
-            initResult.onFailure { err ->
-                Log.e(TAG, "Failed to initialize user document", err)
-                _uiState.update {
-                    it.copy(
-                        isSyncingProfile = false,
-                        syncError = err.localizedMessage ?: "Failed to initialize account document."
-                    )
-                }
-            }
-
-            firestoreRepository.observeUserDocument(uid)
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val rootError = firestoreError ?: error
-                    Log.w(TAG, "Error observing zapApply/$uid", rootError)
-                    _uiState.update {
-                        it.copy(
-                            isSyncingProfile = false,
-                            syncError = rootError.localizedMessage ?: "Failed to sync account data."
-                        )
-                    }
-                }
-                .collect { doc ->
-                    if (doc != null) {
-                        val verified = ExperienceCalculator.calculateVerifiedExperience(doc.resumeData.experience)
-                        _uiState.update { state ->
-                            val roleHint = state.jobsState.roleQuery.ifBlank {
-                                doc.resumeData.experience.firstOrNull()?.role.orEmpty()
-                            }
-                            val locHint = state.jobsState.locationQuery.ifBlank {
-                                doc.resumeData.contact.location
-                            }
-                            state.copy(
-                                isSyncingProfile = false,
-                                syncError = null,
-                                userSlice = doc.userSlice,
-                                profileState = state.profileState.copy(
-                                    resumeData = doc.resumeData,
-                                    attachment = doc.attachment,
-                                    rawCvText = doc.rawCvText,
-                                    verifiedExperience = verified
-                                ),
-                                jobsState = state.jobsState.copy(
-                                    roleQuery = roleHint,
-                                    locationQuery = locHint
-                                ),
-                                trackerState = state.trackerState.copy(
-                                    applications = doc.trackedApplications
-                                ),
-                                liveAtsAudit = doc.atsAudit?.takeIf { it.overallScore > 0 || it.matchedKeywords.isNotEmpty() }
-                                    ?: state.liveAtsAudit
-                            )
-                        }
-                        if (doc.atsAudit == null || (doc.atsAudit.overallScore == 0 && doc.atsAudit.matchedKeywords.isEmpty())) {
-                            recomputeLiveAtsAudit()
-                        }
-                    }
-                }
+    private fun persistCurrentWorkspace() {
+        val state = _uiState.value
+        val snapshot = LocalWorkspaceSnapshot(
+            userSlice = state.userSlice,
+            resumeData = state.profileState.resumeData,
+            attachment = state.profileState.attachment,
+            rawCvText = state.profileState.rawCvText,
+            liveAtsAudit = state.liveAtsAudit,
+            trackedApplications = state.trackerState.applications,
+            notifications = state.notifications
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            workspaceRepository.saveWorkspace(snapshot)
         }
     }
 
@@ -212,29 +157,32 @@ class ZapApplyViewModel(
         _uiState.update { it.copy(snackbarMessage = msg) }
     }
 
-    fun notifySessionSignedIn() {
+    private fun notifySessionWelcome() {
         if (hasNotifiedSessionWelcome) return
         hasNotifiedSessionWelcome = true
-        if (currentUserId.isNullOrBlank()) {
+        val user = _uiState.value.userSlice
+        if (user.isAuthenticated) {
+            notifyAction(
+                title = "Welcome back, ${user.firstName.ifBlank { "Member" }}",
+                message = "Your Zap.AI profile, tailored CVs & application tracker are ready.",
+                category = ZapNotificationCategory.AUTH,
+                persist = false
+            )
+        } else {
             notifyAction(
                 title = "Welcome to Zap.AI",
                 message = "1-Click Tailor Studio, ATS Match & Job Search are ready.",
-                category = ZapNotificationCategory.AUTH
+                category = ZapNotificationCategory.AUTH,
+                persist = false
             )
-            return
         }
-        val name = initialDisplayName.ifBlank { initialEmail.ifBlank { "Member" } }
-        notifyAction(
-            title = "Signed In to Zap.AI",
-            message = "Welcome, $name! Your profile and applications are synced.",
-            category = ZapNotificationCategory.AUTH
-        )
     }
 
     fun notifyAction(
         title: String,
         message: String,
-        category: ZapNotificationCategory
+        category: ZapNotificationCategory,
+        persist: Boolean = true
     ) {
         val item = ZapNotification(
             title = title,
@@ -248,6 +196,7 @@ class ZapApplyViewModel(
             )
         }
         _systemNotificationEvents.tryEmit(item)
+        if (persist) persistCurrentWorkspace()
     }
 
     fun dismissInAppBanner() {
@@ -271,13 +220,128 @@ class ZapApplyViewModel(
         _uiState.update { state ->
             state.copy(notifications = state.notifications.map { it.copy(isRead = true) })
         }
+        persistCurrentWorkspace()
     }
 
     fun clearAllNotifications() {
         _uiState.update { it.copy(notifications = emptyList()) }
+        persistCurrentWorkspace()
     }
 
-    // --- Account & Membership Actions ---
+    // --- Authentication & Account Actions ---
+
+    fun openAuthSheet(startInSignUp: Boolean = false) {
+        _uiState.update {
+            it.copy(
+                showAuthSheet = true,
+                authSheetStartInSignUp = startInSignUp,
+                authErrorMessage = null
+            )
+        }
+    }
+
+    fun closeAuthSheet() {
+        _uiState.update {
+            it.copy(
+                showAuthSheet = false,
+                authErrorMessage = null
+            )
+        }
+    }
+
+    fun clearAuthError() {
+        _uiState.update { it.copy(authErrorMessage = null) }
+    }
+
+    fun signInWithEmail(email: String, password: String) {
+        val result = workspaceRepository.signInAccount(email, password)
+        result.fold(
+            onSuccess = { signedInUser ->
+                _uiState.update { state ->
+                    val mergedUser = signedInUser.copy(
+                        tailorsUsedThisMonth = state.userSlice.tailorsUsedThisMonth
+                    )
+                    state.copy(
+                        userSlice = mergedUser,
+                        showAuthSheet = false,
+                        authErrorMessage = null
+                    )
+                }
+                persistCurrentWorkspace()
+                notifyAction(
+                    title = "Signed In to Zap.AI",
+                    message = "Welcome back, ${signedInUser.fullName}!",
+                    category = ZapNotificationCategory.AUTH
+                )
+            },
+            onFailure = { err ->
+                _uiState.update {
+                    it.copy(authErrorMessage = err.localizedMessage ?: "Unable to sign in.")
+                }
+            }
+        )
+    }
+
+    fun signUpWithEmail(firstName: String, lastName: String, email: String, password: String) {
+        val result = workspaceRepository.signUpAccount(firstName, lastName, email, password)
+        result.fold(
+            onSuccess = { createdUser ->
+                _uiState.update { state ->
+                    val currentContact = state.profileState.resumeData.contact
+                    val updatedContact = currentContact.copy(
+                        fullName = currentContact.fullName.ifBlank { createdUser.fullName },
+                        email = currentContact.email.ifBlank { createdUser.email }
+                    )
+                    state.copy(
+                        userSlice = createdUser.copy(
+                            membershipTier = state.userSlice.membershipTier,
+                            tailorsUsedThisMonth = state.userSlice.tailorsUsedThisMonth
+                        ),
+                        profileState = state.profileState.copy(
+                            resumeData = state.profileState.resumeData.copy(contact = updatedContact)
+                        ),
+                        showAuthSheet = false,
+                        authErrorMessage = null
+                    )
+                }
+                persistCurrentWorkspace()
+                notifyAction(
+                    title = "Account Created",
+                    message = "Welcome to Zap.AI, ${createdUser.fullName}!",
+                    category = ZapNotificationCategory.AUTH
+                )
+            },
+            onFailure = { err ->
+                _uiState.update {
+                    it.copy(authErrorMessage = err.localizedMessage ?: "Unable to create account.")
+                }
+            }
+        )
+    }
+
+    fun logoutAccount() {
+        _uiState.update { state ->
+            state.copy(
+                showAccountDetailsSheet = false,
+                userSlice = UserSliceState(
+                    isAuthenticated = false,
+                    firstName = "",
+                    lastName = "",
+                    email = "",
+                    registrationDate = ExperienceCalculator.todayIsoDate(),
+                    membershipTier = state.userSlice.membershipTier,
+                    provider = AuthProvider.EMAIL,
+                    tailorsUsedThisMonth = state.userSlice.tailorsUsedThisMonth
+                )
+            )
+        }
+        persistCurrentWorkspace()
+        notifyAction(
+            title = "Signed Out of Zap.AI",
+            message = "You have safely signed out of your account.",
+            category = ZapNotificationCategory.AUTH
+        )
+    }
 
     fun openAccountDetailsSheet() {
         _uiState.update { it.copy(showAccountDetailsSheet = true) }
@@ -300,43 +364,28 @@ class ZapApplyViewModel(
     }
 
     fun confirmMembershipUpgrade(tier: MembershipTier) {
-        val uid = currentUserId
-        if (uid.isNullOrBlank()) {
-            _uiState.update {
-                it.copy(
-                    userSlice = it.userSlice.copy(membershipTier = tier),
-                    showMembershipSheet = false,
-                    pendingCheckoutTier = null
-                )
-            }
-            notifyAction(
-                title = "Membership Updated",
-                message = "${tier.displayName} membership is now active for this session.",
-                category = ZapNotificationCategory.MEMBERSHIP
-            )
-            return
-        }
-        viewModelScope.launch {
-            val res = firestoreRepository.updateMembershipTier(uid, tier)
-            res.fold(
-                onSuccess = {
-                    _uiState.update {
-                        it.copy(
-                            showMembershipSheet = false,
-                            pendingCheckoutTier = null
-                        )
-                    }
-                    notifyAction(
-                        title = "Membership Updated",
-                        message = "${tier.displayName} membership is now active on your account.",
-                        category = ZapNotificationCategory.MEMBERSHIP
-                    )
-                },
-                onFailure = { err ->
-                    showMessage(err.localizedMessage ?: "Failed to update membership tier.")
-                }
+        val currentUser = _uiState.value.userSlice
+        _uiState.update {
+            it.copy(
+                userSlice = it.userSlice.copy(membershipTier = tier),
+                showMembershipSheet = false,
+                pendingCheckoutTier = null
             )
         }
+        if (currentUser.isAuthenticated && currentUser.email.isNotBlank()) {
+            workspaceRepository.updateAccountMetadata(
+                email = currentUser.email,
+                firstName = currentUser.firstName,
+                lastName = currentUser.lastName,
+                membershipTier = tier
+            )
+        }
+        persistCurrentWorkspace()
+        notifyAction(
+            title = "Membership Updated",
+            message = "${tier.displayName} membership is now active on your account.",
+            category = ZapNotificationCategory.MEMBERSHIP
+        )
     }
 
     fun updatePersonalNames(firstName: String, lastName: String) {
@@ -345,34 +394,30 @@ class ZapApplyViewModel(
         val currentContact = _uiState.value.profileState.resumeData.contact
         val fullName = listOf(cleanFirst, cleanLast).filter { it.isNotBlank() }.joinToString(" ")
         val updatedContact = currentContact.copy(fullName = fullName)
-        val uid = currentUserId
-        if (uid.isNullOrBlank()) {
-            _uiState.update { state ->
-                state.copy(
-                    userSlice = state.userSlice.copy(firstName = cleanFirst, lastName = cleanLast),
-                    profileState = state.profileState.copy(
-                        resumeData = state.profileState.resumeData.copy(contact = updatedContact)
-                    )
+        val currentUser = _uiState.value.userSlice
+
+        _uiState.update { state ->
+            state.copy(
+                userSlice = state.userSlice.copy(firstName = cleanFirst, lastName = cleanLast),
+                profileState = state.profileState.copy(
+                    resumeData = state.profileState.resumeData.copy(contact = updatedContact)
                 )
-            }
-            notifyAction(
-                title = "Personal Details Saved",
-                message = "Updated your session profile name to $fullName.",
-                category = ZapNotificationCategory.PROFILE
             )
-            return
         }
-        viewModelScope.launch {
-            firestoreRepository.updatePersonalDetails(uid, cleanFirst, cleanLast, updatedContact)
-                .onSuccess {
-                    notifyAction(
-                        title = "Personal Details Saved",
-                        message = "Updated your account profile name to $fullName.",
-                        category = ZapNotificationCategory.PROFILE
-                    )
-                }
-                .onFailure { err -> showMessage(err.localizedMessage ?: "Failed to update personal details.") }
+        if (currentUser.isAuthenticated && currentUser.email.isNotBlank()) {
+            workspaceRepository.updateAccountMetadata(
+                email = currentUser.email,
+                firstName = cleanFirst,
+                lastName = cleanLast,
+                membershipTier = currentUser.membershipTier
+            )
         }
+        persistCurrentWorkspace()
+        notifyAction(
+            title = "Personal Details Saved",
+            message = "Updated your account profile name to $fullName.",
+            category = ZapNotificationCategory.PROFILE
+        )
     }
 
     // --- Profile & CV Parser Actions ---
@@ -396,64 +441,32 @@ class ZapApplyViewModel(
                             fileSize = doc.fileSizeFormatted,
                             mimeType = doc.mimeType
                         )
-                        val uid = currentUserId
-                        if (uid.isNullOrBlank()) {
-                            _uiState.update { state ->
-                                state.copy(
-                                    profileState = state.profileState.copy(
-                                        resumeData = resumeData,
-                                        verifiedExperience = verified,
-                                        attachment = attachment,
-                                        rawCvText = doc.extractedText,
-                                        isParsing = false
-                                    ),
-                                    jobsState = state.jobsState.copy(
-                                        roleQuery = state.jobsState.roleQuery.ifBlank {
-                                            resumeData.experience.firstOrNull()?.role.orEmpty()
-                                        },
-                                        locationQuery = state.jobsState.locationQuery.ifBlank {
-                                            resumeData.contact.location
-                                        }
-                                    )
+                        _uiState.update { state ->
+                            state.copy(
+                                profileState = state.profileState.copy(
+                                    resumeData = resumeData,
+                                    verifiedExperience = verified,
+                                    attachment = attachment,
+                                    rawCvText = doc.extractedText,
+                                    isParsing = false
+                                ),
+                                jobsState = state.jobsState.copy(
+                                    roleQuery = state.jobsState.roleQuery.ifBlank {
+                                        resumeData.experience.firstOrNull()?.role.orEmpty()
+                                    },
+                                    locationQuery = state.jobsState.locationQuery.ifBlank {
+                                        resumeData.contact.location
+                                    }
                                 )
-                            }
-                            recomputeLiveAtsAudit()
-                            notifyAction(
-                                title = "CV Imported & Parsed",
-                                message = "${doc.fileName} structured into Master Profile (${verified.formattedLabel}).",
-                                category = ZapNotificationCategory.PROFILE
-                            )
-                        } else {
-                            val saveRes = firestoreRepository.saveMasterProfile(
-                                userId = uid,
-                                resumeData = resumeData,
-                                verifiedExperience = verified,
-                                attachment = attachment,
-                                rawCvText = doc.extractedText
-                            )
-                            saveRes.fold(
-                                onSuccess = {
-                                    _uiState.update {
-                                        it.copy(profileState = it.profileState.copy(isParsing = false))
-                                    }
-                                    notifyAction(
-                                        title = "CV Imported & Parsed",
-                                        message = "${doc.fileName} structured into Master Profile (${verified.formattedLabel}).",
-                                        category = ZapNotificationCategory.PROFILE
-                                    )
-                                },
-                                onFailure = { err ->
-                                    _uiState.update {
-                                        it.copy(
-                                            profileState = it.profileState.copy(
-                                                isParsing = false,
-                                                errorMessage = err.localizedMessage ?: "Failed to save CV to Firestore."
-                                            )
-                                        )
-                                    }
-                                }
                             )
                         }
+                        recomputeLiveAtsAudit(persist = false)
+                        persistCurrentWorkspace()
+                        notifyAction(
+                            title = "CV Imported & Parsed",
+                            message = "${doc.fileName} structured into Master Profile (${verified.formattedLabel}).",
+                            category = ZapNotificationCategory.PROFILE
+                        )
                     },
                     onFailure = { err ->
                         _uiState.update {
@@ -500,63 +513,32 @@ class ZapApplyViewModel(
                             fileSize = DocumentTextExtractor.formatFileSize(rawText.toByteArray().size.toLong()),
                             mimeType = "text/plain"
                         )
-                        val uid = currentUserId
-                        if (uid.isNullOrBlank()) {
-                            _uiState.update { state ->
-                                state.copy(
-                                    profileState = state.profileState.copy(
-                                        resumeData = resumeData,
-                                        verifiedExperience = verified,
-                                        attachment = attachment,
-                                        rawCvText = rawText,
-                                        isParsing = false
-                                    ),
-                                    jobsState = state.jobsState.copy(
-                                        roleQuery = state.jobsState.roleQuery.ifBlank {
-                                            resumeData.experience.firstOrNull()?.role.orEmpty()
-                                        },
-                                        locationQuery = state.jobsState.locationQuery.ifBlank {
-                                            resumeData.contact.location
-                                        }
-                                    )
+                        _uiState.update { state ->
+                            state.copy(
+                                profileState = state.profileState.copy(
+                                    resumeData = resumeData,
+                                    verifiedExperience = verified,
+                                    attachment = attachment,
+                                    rawCvText = rawText,
+                                    isParsing = false
+                                ),
+                                jobsState = state.jobsState.copy(
+                                    roleQuery = state.jobsState.roleQuery.ifBlank {
+                                        resumeData.experience.firstOrNull()?.role.orEmpty()
+                                    },
+                                    locationQuery = state.jobsState.locationQuery.ifBlank {
+                                        resumeData.contact.location
+                                    }
                                 )
-                            }
-                            recomputeLiveAtsAudit()
-                            notifyAction(
-                                title = "Resume Text Parsed",
-                                message = "Structured pasted CV into your Master Profile (${verified.formattedLabel}).",
-                                category = ZapNotificationCategory.PROFILE
-                            )
-                        } else {
-                            firestoreRepository.saveMasterProfile(
-                                userId = uid,
-                                resumeData = resumeData,
-                                verifiedExperience = verified,
-                                attachment = attachment,
-                                rawCvText = rawText
-                            ).fold(
-                                onSuccess = {
-                                    _uiState.update {
-                                        it.copy(profileState = it.profileState.copy(isParsing = false))
-                                    }
-                                    notifyAction(
-                                        title = "Resume Text Parsed",
-                                        message = "Structured pasted CV into your Master Profile (${verified.formattedLabel}).",
-                                        category = ZapNotificationCategory.PROFILE
-                                    )
-                                },
-                                onFailure = { err ->
-                                    _uiState.update {
-                                        it.copy(
-                                            profileState = it.profileState.copy(
-                                                isParsing = false,
-                                                errorMessage = err.localizedMessage ?: "Failed to save Master Profile."
-                                            )
-                                        )
-                                    }
-                                }
                             )
                         }
+                        recomputeLiveAtsAudit(persist = false)
+                        persistCurrentWorkspace()
+                        notifyAction(
+                            title = "Resume Text Parsed",
+                            message = "Structured pasted CV into your Master Profile (${verified.formattedLabel}).",
+                            category = ZapNotificationCategory.PROFILE
+                        )
                     },
                     onFailure = { err ->
                         _uiState.update {
@@ -585,181 +567,95 @@ class ZapApplyViewModel(
             fileSize = "142.0 KB",
             mimeType = "application/pdf"
         )
-        val uid = currentUserId
-        if (uid.isNullOrBlank()) {
-            _uiState.update {
-                it.copy(
-                    profileState = it.profileState.copy(
-                        resumeData = sample,
-                        verifiedExperience = verified,
-                        attachment = meta,
-                        rawCvText = sample.summary
-                    )
+        _uiState.update { state ->
+            state.copy(
+                profileState = state.profileState.copy(
+                    resumeData = sample,
+                    verifiedExperience = verified,
+                    attachment = meta,
+                    rawCvText = sample.summary
+                ),
+                jobsState = state.jobsState.copy(
+                    roleQuery = state.jobsState.roleQuery.ifBlank {
+                        sample.experience.firstOrNull()?.role.orEmpty()
+                    },
+                    locationQuery = state.jobsState.locationQuery.ifBlank {
+                        sample.contact.location
+                    }
                 )
-            }
-            recomputeLiveAtsAudit()
-            notifyAction(
-                title = "Sample CV Loaded",
-                message = "Sample candidate profile ready (${verified.formattedLabel} verified).",
-                category = ZapNotificationCategory.PROFILE
             )
-            return
         }
-        viewModelScope.launch {
-            firestoreRepository.saveMasterProfile(uid, sample, verified, meta, sample.summary)
-                .onSuccess {
-                    notifyAction(
-                        title = "Sample CV Loaded",
-                        message = "Sample candidate profile saved (${verified.formattedLabel} verified).",
-                        category = ZapNotificationCategory.PROFILE
-                    )
-                }
-                .onFailure { err -> showMessage(err.localizedMessage ?: "Failed to save sample profile.") }
-        }
+        recomputeLiveAtsAudit(persist = false)
+        persistCurrentWorkspace()
+        notifyAction(
+            title = "Sample CV Loaded",
+            message = "Sample candidate profile ready (${verified.formattedLabel} verified).",
+            category = ZapNotificationCategory.PROFILE
+        )
     }
 
     fun removeCvAttachment() {
-        val current = _uiState.value.profileState
-        val uid = currentUserId
-        if (uid.isNullOrBlank()) {
-            _uiState.update { it.copy(profileState = it.profileState.copy(attachment = null)) }
-            notifyAction(
-                title = "CV Attachment Removed",
-                message = "Removed attached CV file while retaining your Master Profile.",
-                category = ZapNotificationCategory.PROFILE
-            )
-            return
-        }
-        viewModelScope.launch {
-            firestoreRepository.saveMasterProfile(
-                userId = uid,
-                resumeData = current.resumeData,
-                verifiedExperience = current.verifiedExperience,
-                attachment = null,
-                rawCvText = current.rawCvText
-            ).onSuccess {
-                notifyAction(
-                    title = "CV Attachment Removed",
-                    message = "Removed attached CV file while retaining your Master Profile.",
-                    category = ZapNotificationCategory.PROFILE
-                )
-            }.onFailure { err ->
-                showMessage(err.localizedMessage ?: "Failed to remove CV attachment.")
-            }
-        }
+        _uiState.update { it.copy(profileState = it.profileState.copy(attachment = null)) }
+        persistCurrentWorkspace()
+        notifyAction(
+            title = "CV Attachment Removed",
+            message = "Removed attached CV file while retaining your Master Profile.",
+            category = ZapNotificationCategory.PROFILE
+        )
     }
 
     fun clearMasterProfile() {
+        val user = _uiState.value.userSlice
         val emptyResume = ResumeData(
             contact = ContactInfo(
-                fullName = _uiState.value.userSlice.fullName,
-                email = _uiState.value.userSlice.email
+                fullName = if (user.isAuthenticated) user.fullName else "",
+                email = if (user.isAuthenticated) user.email else ""
             )
         )
         val emptyVerified = ExperienceCalculator.calculateVerifiedExperience(emptyList())
-        val uid = currentUserId
-        if (uid.isNullOrBlank()) {
-            _uiState.update {
-                it.copy(
-                    profileState = it.profileState.copy(
-                        resumeData = emptyResume,
-                        verifiedExperience = emptyVerified,
-                        attachment = null,
-                        rawCvText = ""
-                    )
+        _uiState.update {
+            it.copy(
+                profileState = it.profileState.copy(
+                    resumeData = emptyResume,
+                    verifiedExperience = emptyVerified,
+                    attachment = null,
+                    rawCvText = ""
                 )
-            }
-            recomputeLiveAtsAudit()
-            notifyAction(
-                title = "Master Profile Cleared",
-                message = "Reset your Master Candidate Profile.",
-                category = ZapNotificationCategory.PROFILE
             )
-            return
         }
-        viewModelScope.launch {
-            firestoreRepository.saveMasterProfile(
-                userId = uid,
-                resumeData = emptyResume,
-                verifiedExperience = emptyVerified,
-                attachment = null,
-                rawCvText = ""
-            ).onSuccess {
-                notifyAction(
-                    title = "Master Profile Cleared",
-                    message = "Reset your Master Candidate Profile.",
-                    category = ZapNotificationCategory.PROFILE
-                )
-            }.onFailure { err ->
-                showMessage(err.localizedMessage ?: "Failed to clear Master Profile.")
-            }
-        }
+        recomputeLiveAtsAudit(persist = false)
+        persistCurrentWorkspace()
+        notifyAction(
+            title = "Master Profile Cleared",
+            message = "Reset your Master Candidate Profile.",
+            category = ZapNotificationCategory.PROFILE
+        )
     }
 
     fun updateContactInfo(contact: ContactInfo) {
         val current = _uiState.value.profileState
         val updated = current.resumeData.copy(contact = contact)
-        val uid = currentUserId
-        if (uid.isNullOrBlank()) {
-            _uiState.update { it.copy(profileState = it.profileState.copy(resumeData = updated)) }
-            recomputeLiveAtsAudit()
-            notifyAction(
-                title = "Contact Details Saved",
-                message = "Updated contact header in your Master Profile.",
-                category = ZapNotificationCategory.PROFILE
-            )
-            return
-        }
-        viewModelScope.launch {
-            firestoreRepository.saveMasterProfile(
-                userId = uid,
-                resumeData = updated,
-                verifiedExperience = current.verifiedExperience,
-                attachment = current.attachment,
-                rawCvText = current.rawCvText
-            ).onSuccess {
-                notifyAction(
-                    title = "Contact Details Saved",
-                    message = "Updated contact header in your Master Profile.",
-                    category = ZapNotificationCategory.PROFILE
-                )
-            }.onFailure { err ->
-                showMessage(err.localizedMessage ?: "Failed to update contact details.")
-            }
-        }
+        _uiState.update { it.copy(profileState = it.profileState.copy(resumeData = updated)) }
+        recomputeLiveAtsAudit(persist = false)
+        persistCurrentWorkspace()
+        notifyAction(
+            title = "Contact Details Saved",
+            message = "Updated contact header in your Master Profile.",
+            category = ZapNotificationCategory.PROFILE
+        )
     }
 
     fun updateSummary(summary: String) {
         val current = _uiState.value.profileState
         val updated = current.resumeData.copy(summary = summary)
-        val uid = currentUserId
-        if (uid.isNullOrBlank()) {
-            _uiState.update { it.copy(profileState = it.profileState.copy(resumeData = updated)) }
-            recomputeLiveAtsAudit()
-            notifyAction(
-                title = "Profile Summary Saved",
-                message = "Updated executive summary in your Master Profile.",
-                category = ZapNotificationCategory.PROFILE
-            )
-            return
-        }
-        viewModelScope.launch {
-            firestoreRepository.saveMasterProfile(
-                userId = uid,
-                resumeData = updated,
-                verifiedExperience = current.verifiedExperience,
-                attachment = current.attachment,
-                rawCvText = current.rawCvText
-            ).onSuccess {
-                notifyAction(
-                    title = "Profile Summary Saved",
-                    message = "Updated executive summary in your Master Profile.",
-                    category = ZapNotificationCategory.PROFILE
-                )
-            }.onFailure { err ->
-                showMessage(err.localizedMessage ?: "Failed to update summary.")
-            }
-        }
+        _uiState.update { it.copy(profileState = it.profileState.copy(resumeData = updated)) }
+        recomputeLiveAtsAudit(persist = false)
+        persistCurrentWorkspace()
+        notifyAction(
+            title = "Profile Summary Saved",
+            message = "Updated executive summary in your Master Profile.",
+            category = ZapNotificationCategory.PROFILE
+        )
     }
 
     fun addSkillToMasterTechnical(skill: String) {
@@ -773,35 +669,14 @@ class ZapApplyViewModel(
         }
         val updatedSkills = current.resumeData.skills.copy(technical = existing + cleaned)
         val updatedResume = current.resumeData.copy(skills = updatedSkills)
-        val uid = currentUserId
-        if (uid.isNullOrBlank()) {
-            _uiState.update { it.copy(profileState = it.profileState.copy(resumeData = updatedResume)) }
-            recomputeLiveAtsAudit()
-            notifyAction(
-                title = "ATS Skill Added",
-                message = "Added \"$cleaned\" to your Master Technical Skills.",
-                category = ZapNotificationCategory.ATS
-            )
-            return
-        }
-        viewModelScope.launch {
-            firestoreRepository.saveMasterProfile(
-                userId = uid,
-                resumeData = updatedResume,
-                verifiedExperience = current.verifiedExperience,
-                attachment = current.attachment,
-                rawCvText = current.rawCvText
-            ).onSuccess {
-                recomputeLiveAtsAudit()
-                notifyAction(
-                    title = "ATS Skill Added",
-                    message = "Added \"$cleaned\" to your Master Technical Skills.",
-                    category = ZapNotificationCategory.ATS
-                )
-            }.onFailure { err ->
-                showMessage(err.localizedMessage ?: "Failed to add skill.")
-            }
-        }
+        _uiState.update { it.copy(profileState = it.profileState.copy(resumeData = updatedResume)) }
+        recomputeLiveAtsAudit(persist = false)
+        persistCurrentWorkspace()
+        notifyAction(
+            title = "ATS Skill Added",
+            message = "Added \"$cleaned\" to your Master Technical Skills.",
+            category = ZapNotificationCategory.ATS
+        )
     }
 
     fun exploreMatchingRolesFromProfile() {
@@ -817,7 +692,7 @@ class ZapApplyViewModel(
         searchJobs()
     }
 
-    // --- 1-Click Tailor Studio Actions (Single Input Form) ---
+    // --- 1-Click Tailor Studio Actions ---
 
     fun updateTailorJobDetailsInput(input: String) {
         _uiState.update { state ->
@@ -828,7 +703,7 @@ class ZapApplyViewModel(
                 )
             )
         }
-        recomputeLiveAtsAudit()
+        recomputeLiveAtsAudit(persist = false)
     }
 
     fun selectTailorOutputTab(tab: TailorOutputTab) {
@@ -899,18 +774,11 @@ class ZapApplyViewModel(
                 )
                 result.fold(
                     onSuccess = { pkg ->
-                        val uid = currentUserId
-                        if (!uid.isNullOrBlank()) {
-                            firestoreRepository.incrementTailorUsage(uid)
-                            firestoreRepository.saveAtsMatchInformation(uid, pkg.atsAudit)
-                        }
                         _uiState.update { cur ->
                             cur.copy(
-                                userSlice = if (uid.isNullOrBlank()) {
-                                    cur.userSlice.copy(tailorsUsedThisMonth = cur.userSlice.tailorsUsedThisMonth + 1)
-                                } else {
-                                    cur.userSlice
-                                },
+                                userSlice = cur.userSlice.copy(
+                                    tailorsUsedThisMonth = cur.userSlice.tailorsUsedThisMonth + 1
+                                ),
                                 tailorState = cur.tailorState.copy(
                                     isGenerating = false,
                                     currentStage = null,
@@ -921,6 +789,7 @@ class ZapApplyViewModel(
                                 liveAtsAudit = pkg.atsAudit
                             )
                         }
+                        persistCurrentWorkspace()
                         notifyAction(
                             title = "Tailored CV Ready (${pkg.atsAudit.overallScore}% ATS)",
                             message = "Created tailored CV, cover letter & STAR statements for ${pkg.jobTitle}.",
@@ -998,37 +867,23 @@ class ZapApplyViewModel(
             salaryRange = "",
             atsScore = pkg.atsAudit.overallScore,
             status = ApplicationStatus.SAVED,
-            notes = "Tailored with ${pkg.verifiedExperienceStatement} verified experience.",
+            notes = pkg.verifiedExperienceStatement,
             appliedDate = ExperienceCalculator.todayIsoDate(),
             jobDescription = state.tailorState.jobDetailsInput,
             jobUrl = "",
             tailoredPackage = pkg.copy(coverLetter = state.tailorState.editableCoverLetter)
         )
         val updated = listOf(tracked) + state.trackerState.applications.filterNot { it.id == tracked.id }
-        val uid = currentUserId
-        if (uid.isNullOrBlank()) {
-            _uiState.update { it.copy(trackerState = it.trackerState.copy(applications = updated)) }
-            notifyAction(
-                title = "Saved to Tracker",
-                message = "Added \"${tracked.jobTitle}\" to your session pipeline.",
-                category = ZapNotificationCategory.TRACKER
-            )
-            return
-        }
-        viewModelScope.launch {
-            firestoreRepository.saveTrackerInformation(uid, updated)
-                .onSuccess {
-                    notifyAction(
-                        title = "Saved to Tracker",
-                        message = "Added \"${tracked.jobTitle}\" to your application pipeline.",
-                        category = ZapNotificationCategory.TRACKER
-                    )
-                }
-                .onFailure { err -> showMessage(err.localizedMessage ?: "Failed to save to tracker.") }
-        }
+        _uiState.update { it.copy(trackerState = it.trackerState.copy(applications = updated)) }
+        persistCurrentWorkspace()
+        notifyAction(
+            title = "Saved to Tracker",
+            message = "Added \"${tracked.jobTitle}\" to your application pipeline.",
+            category = ZapNotificationCategory.TRACKER
+        )
     }
 
-    // --- Jobs & Recruitment Agencies Actions ---
+    // --- Jobs & Recruitment Agencies Actions (Internet Required) ---
 
     fun updateJobSearchQuery(role: String? = null, location: String? = null) {
         _uiState.update { state ->
@@ -1067,7 +922,8 @@ class ZapApplyViewModel(
                                 jobsState = it.jobsState.copy(
                                     isSearching = false,
                                     jobs = data.jobs,
-                                    agencies = data.recruitmentAgencies
+                                    agencies = data.recruitmentAgencies,
+                                    errorMessage = null
                                 )
                             )
                         }
@@ -1082,7 +938,7 @@ class ZapApplyViewModel(
                             it.copy(
                                 jobsState = it.jobsState.copy(
                                     isSearching = false,
-                                    errorMessage = err.localizedMessage ?: "Job search failed."
+                                    errorMessage = err.localizedMessage ?: "Job search failed. Check your internet connection."
                                 )
                             )
                         }
@@ -1115,7 +971,7 @@ class ZapApplyViewModel(
                 )
             )
         }
-        recomputeLiveAtsAudit()
+        recomputeLiveAtsAudit(persist = false)
         notifyAction(
             title = "Job Loaded in Tailor Studio",
             message = "Pre-filled Tailor Studio for ${job.title} at ${job.company}.",
@@ -1138,27 +994,13 @@ class ZapApplyViewModel(
         val updated = _uiState.value.trackerState.applications.map { app ->
             if (app.id == id) app.copy(status = status) else app
         }
-        val uid = currentUserId
-        if (uid.isNullOrBlank()) {
-            _uiState.update { it.copy(trackerState = it.trackerState.copy(applications = updated)) }
-            notifyAction(
-                title = "Pipeline Status Updated",
-                message = "$targetTitle moved to ${status.label}.",
-                category = ZapNotificationCategory.TRACKER
-            )
-            return
-        }
-        viewModelScope.launch {
-            firestoreRepository.saveTrackerInformation(uid, updated)
-                .onSuccess {
-                    notifyAction(
-                        title = "Pipeline Status Updated",
-                        message = "$targetTitle moved to ${status.label}.",
-                        category = ZapNotificationCategory.TRACKER
-                    )
-                }
-                .onFailure { err -> showMessage(err.localizedMessage ?: "Failed to update status.") }
-        }
+        _uiState.update { it.copy(trackerState = it.trackerState.copy(applications = updated)) }
+        persistCurrentWorkspace()
+        notifyAction(
+            title = "Pipeline Status Updated",
+            message = "$targetTitle moved to ${status.label}.",
+            category = ZapNotificationCategory.TRACKER
+        )
     }
 
     fun updateTrackedApplicationNotes(id: String, notes: String) {
@@ -1166,53 +1008,25 @@ class ZapApplyViewModel(
         val updated = _uiState.value.trackerState.applications.map { app ->
             if (app.id == id) app.copy(notes = notes) else app
         }
-        val uid = currentUserId
-        if (uid.isNullOrBlank()) {
-            _uiState.update { it.copy(trackerState = it.trackerState.copy(applications = updated)) }
-            notifyAction(
-                title = "Tracker Notes Saved",
-                message = "Updated notes for $targetTitle.",
-                category = ZapNotificationCategory.TRACKER
-            )
-            return
-        }
-        viewModelScope.launch {
-            firestoreRepository.saveTrackerInformation(uid, updated)
-                .onSuccess {
-                    notifyAction(
-                        title = "Tracker Notes Saved",
-                        message = "Updated notes for $targetTitle.",
-                        category = ZapNotificationCategory.TRACKER
-                    )
-                }
-                .onFailure { err -> showMessage(err.localizedMessage ?: "Failed to save notes.") }
-        }
+        _uiState.update { it.copy(trackerState = it.trackerState.copy(applications = updated)) }
+        persistCurrentWorkspace()
+        notifyAction(
+            title = "Tracker Notes Saved",
+            message = "Updated notes for $targetTitle.",
+            category = ZapNotificationCategory.TRACKER
+        )
     }
 
     fun deleteTrackedApplication(id: String) {
         val targetTitle = _uiState.value.trackerState.applications.firstOrNull { it.id == id }?.jobTitle ?: "Application"
         val updated = _uiState.value.trackerState.applications.filterNot { it.id == id }
-        val uid = currentUserId
-        if (uid.isNullOrBlank()) {
-            _uiState.update { it.copy(trackerState = it.trackerState.copy(applications = updated)) }
-            notifyAction(
-                title = "Application Removed",
-                message = "Removed $targetTitle from your pipeline.",
-                category = ZapNotificationCategory.TRACKER
-            )
-            return
-        }
-        viewModelScope.launch {
-            firestoreRepository.saveTrackerInformation(uid, updated)
-                .onSuccess {
-                    notifyAction(
-                        title = "Application Removed",
-                        message = "Removed $targetTitle from your pipeline.",
-                        category = ZapNotificationCategory.TRACKER
-                    )
-                }
-                .onFailure { err -> showMessage(err.localizedMessage ?: "Failed to delete application.") }
-        }
+        _uiState.update { it.copy(trackerState = it.trackerState.copy(applications = updated)) }
+        persistCurrentWorkspace()
+        notifyAction(
+            title = "Application Removed",
+            message = "Removed $targetTitle from your pipeline.",
+            category = ZapNotificationCategory.TRACKER
+        )
     }
 
     fun reopenApplicationInTailor(app: TrackedApplication) {
@@ -1235,7 +1049,7 @@ class ZapApplyViewModel(
 
     // --- Live ATS Audit Computation ---
 
-    private fun recomputeLiveAtsAudit() {
+    private fun recomputeLiveAtsAudit(persist: Boolean = false) {
         val state = _uiState.value
         val existingPkgAudit = state.tailorState.tailoredPackage?.atsAudit
         if (existingPkgAudit != null && state.tailorState.jobDetailsInput.isNotBlank()) {
@@ -1257,6 +1071,7 @@ class ZapApplyViewModel(
                     )
                 )
             }
+            if (persist) persistCurrentWorkspace()
             return
         }
 
@@ -1307,5 +1122,6 @@ class ZapApplyViewModel(
                 )
             )
         }
+        if (persist) persistCurrentWorkspace()
     }
 }

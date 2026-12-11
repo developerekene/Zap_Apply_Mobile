@@ -12,13 +12,22 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
@@ -30,6 +39,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -42,8 +54,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.devekene.zapapply.R
 import com.devekene.zapapply.domain.model.UserSliceState
 import com.devekene.zapapply.ui.theme.Indigo50
 import com.devekene.zapapply.ui.theme.Indigo600
@@ -52,8 +70,222 @@ import com.devekene.zapapply.ui.theme.PureWhite
 import com.devekene.zapapply.ui.theme.Rose600
 import com.devekene.zapapply.ui.theme.Slate200
 import com.devekene.zapapply.ui.theme.Slate50
+import com.devekene.zapapply.ui.theme.Slate500
 import com.devekene.zapapply.ui.theme.Slate600
 import com.devekene.zapapply.ui.theme.Slate900
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AuthDialogSheet(
+    startInSignUp: Boolean,
+    errorMessage: String?,
+    onDismiss: () -> Unit,
+    onSignIn: (email: String, password: String) -> Unit,
+    onSignUp: (firstName: String, lastName: String, email: String, password: String) -> Unit,
+    onClearError: () -> Unit
+) {
+    var isSignUpMode by remember(startInSignUp) { mutableStateOf(startInSignUp) }
+    var firstName by remember { mutableStateOf("") }
+    var lastName by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = PureWhite
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp)
+                .testTag("auth_dialog_sheet")
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .background(Indigo600, RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bolt,
+                            contentDescription = "Zap.AI",
+                            tint = PureWhite,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = if (isSignUpMode) "Create Account" else "Welcome Back",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Slate900
+                    )
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close authentication", tint = Slate600)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                SegmentedButton(
+                    selected = !isSignUpMode,
+                    onClick = {
+                        isSignUpMode = false
+                        onClearError()
+                    },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                    modifier = Modifier.testTag("auth_mode_login")
+                ) {
+                    Text("Log In")
+                }
+                SegmentedButton(
+                    selected = isSignUpMode,
+                    onClick = {
+                        isSignUpMode = true
+                        onClearError()
+                    },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                    modifier = Modifier.testTag("auth_mode_signup")
+                ) {
+                    Text("Sign Up")
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            if (isSignUpMode) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = firstName,
+                        onValueChange = {
+                            firstName = it
+                            onClearError()
+                        },
+                        label = { Text("First Name") },
+                        leadingIcon = { Icon(Icons.Outlined.Person, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("auth_first_name_input")
+                    )
+                    OutlinedTextField(
+                        value = lastName,
+                        onValueChange = {
+                            lastName = it
+                            onClearError()
+                        },
+                        label = { Text("Last Name") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("auth_last_name_input")
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+
+            OutlinedTextField(
+                value = email,
+                onValueChange = {
+                    email = it
+                    onClearError()
+                },
+                label = { Text("Email Address") },
+                leadingIcon = { Icon(Icons.Outlined.Email, contentDescription = null) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("auth_email_input")
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            OutlinedTextField(
+                value = password,
+                onValueChange = {
+                    password = it
+                    onClearError()
+                },
+                label = { Text("Password") },
+                leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
+                trailingIcon = {
+                    IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                        Icon(
+                            imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                            contentDescription = if (passwordVisible) "Hide password" else "Show password"
+                        )
+                    }
+                },
+                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("auth_password_input")
+            )
+
+            if (!errorMessage.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Rose600,
+                    modifier = Modifier.testTag("auth_error_text")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Button(
+                onClick = {
+                    if (isSignUpMode) {
+                        onSignUp(firstName, lastName, email, password)
+                    } else {
+                        onSignIn(email, password)
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Indigo600),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("auth_submit_button")
+            ) {
+                Text(
+                    text = if (isSignUpMode) "Create Account" else "Log In",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Text(
+                text = stringResource(R.string.auth_footer_credit),
+                style = MaterialTheme.typography.labelSmall,
+                color = Slate500,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -137,7 +369,7 @@ fun AccountDetailsSheet(
                             color = Slate900
                         )
                         Text(
-                            text = userSlice.email,
+                            text = userSlice.email.ifBlank { "Sign in to personalize your profile" },
                             style = MaterialTheme.typography.bodySmall,
                             color = Slate600
                         )
@@ -224,7 +456,7 @@ fun AccountDetailsSheet(
                         .height(48.dp)
                         .testTag("account_sign_in_button")
                 ) {
-                    Text("Sign In with Google to Cloud Sync", color = Indigo600, fontWeight = FontWeight.SemiBold)
+                    Text("Log In / Sign Up", color = Indigo600, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

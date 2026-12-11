@@ -85,6 +85,7 @@ fun ZapTopAppBar(
     onOpenMembership: () -> Unit,
     onOpenAccountDetails: () -> Unit,
     onSignIn: () -> Unit = {},
+    onSignUp: () -> Unit = onSignIn,
     onLogout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -218,7 +219,7 @@ fun ZapTopAppBar(
                                     text = if (userSlice.isAuthenticated) {
                                         userSlice.email
                                     } else {
-                                        "Sign in to sync your profile & applications"
+                                        "Sign in or create your Zap.AI account"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Slate600,
@@ -270,7 +271,7 @@ fun ZapTopAppBar(
                                 )
                             } else {
                                 DropdownMenuItem(
-                                    text = { Text("Log In with Google", color = Indigo600, fontWeight = FontWeight.SemiBold) },
+                                    text = { Text("Log In", color = Indigo600, fontWeight = FontWeight.SemiBold) },
                                     leadingIcon = {
                                         Icon(Icons.AutoMirrored.Outlined.Login, contentDescription = null, tint = Indigo600)
                                     },
@@ -278,18 +279,18 @@ fun ZapTopAppBar(
                                         menuExpanded = false
                                         onSignIn()
                                     },
-                                    modifier = Modifier.testTag("menu_login_google")
+                                    modifier = Modifier.testTag("menu_login")
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Sign Up with Google", color = Indigo700, fontWeight = FontWeight.SemiBold) },
+                                    text = { Text("Sign Up", color = Indigo700, fontWeight = FontWeight.SemiBold) },
                                     leadingIcon = {
                                         Icon(Icons.Outlined.PersonAdd, contentDescription = null, tint = Indigo700)
                                     },
                                     onClick = {
                                         menuExpanded = false
-                                        onSignIn()
+                                        onSignUp()
                                     },
-                                    modifier = Modifier.testTag("menu_signup_google")
+                                    modifier = Modifier.testTag("menu_signup")
                                 )
                             }
                         }

@@ -224,7 +224,7 @@ fun ProfileScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text("Extracting structured ResumeData with Gemini...", style = MaterialTheme.typography.bodySmall, color = Indigo600)
+                        Text("Analyzing and structuring your resume...", style = MaterialTheme.typography.bodySmall, color = Indigo600)
                     }
                 }
 

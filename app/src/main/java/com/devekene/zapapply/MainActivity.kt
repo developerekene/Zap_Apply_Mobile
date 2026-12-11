@@ -22,33 +22,26 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.devekene.zapapply.data.ai.GeminiAiRepository
-import com.devekene.zapapply.data.firebase.ZapApplyFirestoreRepository
-import com.devekene.zapapply.data.firebase.authStateFlow
-import com.devekene.zapapply.data.firebase.configureAppCheck
-import com.devekene.zapapply.data.firebase.ensureFirebaseInitialized
-import com.devekene.zapapply.data.firebase.onGoogleSignInClicked
-import com.devekene.zapapply.data.firebase.signOutFromGoogleAndFirebase
+import com.devekene.zapapply.data.builtin.BuiltInCareerRepository
+import com.devekene.zapapply.data.local.LocalWorkspaceRepository
 import com.devekene.zapapply.domain.util.NotificationHelper
 import com.devekene.zapapply.domain.util.ZapNotification
 import com.devekene.zapapply.domain.util.ZapNotificationCategory
 import com.devekene.zapapply.ui.components.AccountDetailsSheet
+import com.devekene.zapapply.ui.components.AuthDialogSheet
 import com.devekene.zapapply.ui.components.InAppNotificationBanner
 import com.devekene.zapapply.ui.components.MembershipDialog
 import com.devekene.zapapply.ui.components.NotificationsBottomSheet
@@ -68,10 +61,6 @@ import com.devekene.zapapply.ui.state.AppDestination
 import com.devekene.zapapply.ui.state.ZapApplyViewModel
 import com.devekene.zapapply.ui.theme.Slate100
 import com.devekene.zapapply.ui.theme.ZapApplyTheme
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
@@ -82,12 +71,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         runCatching { enableEdgeToEdge() }
             .onFailure { android.util.Log.w("MainActivity", "enableEdgeToEdge skipped: ${it.message}") }
-        ensureFirebaseInitialized(this)
-        try {
-            configureAppCheck(this, intent)
-        } catch (t: Throwable) {
-            android.util.Log.e("MainActivity", "configureAppCheck error", t)
-        }
         try {
             NotificationHelper.ensureChannel(this)
         } catch (t: Throwable) {
@@ -107,11 +90,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        try {
-            configureAppCheck(this, intent)
-        } catch (t: Throwable) {
-            android.util.Log.e("MainActivity", "configureAppCheck onNewIntent error", t)
-        }
         pendingDeepLink = intent.dataString
     }
 }
@@ -121,17 +99,6 @@ fun AppNavigation(
     deepLinkUri: String?,
     onConsumeDeepLink: () -> Unit
 ) {
-    val navContext = LocalContext.current
-    val auth = remember(navContext) {
-        ensureFirebaseInitialized(navContext)
-        runCatching { Firebase.auth }.getOrNull()
-    }
-    val authFlow = remember(auth) { auth?.authStateFlow() ?: kotlinx.coroutines.flow.flowOf(null) }
-    val currentUser by authFlow.collectAsStateWithLifecycle(
-        initialValue = runCatching { auth?.currentUser }.getOrNull()
-    )
-    val user = currentUser
-
     var splashFinished by rememberSaveable { mutableStateOf(false) }
     var showOnboarding by rememberSaveable { mutableStateOf(true) }
     var hasEnteredHome by rememberSaveable { mutableStateOf(false) }
@@ -159,51 +126,32 @@ fun AppNavigation(
             )
         }
         else -> {
-            val sessionKey = user?.uid ?: "local"
-            key(sessionKey) {
-                ZapApplyHomeRoot(
-                    firebaseUser = user,
-                    deepLinkUri = deepLinkUri,
-                    onConsumeDeepLink = onConsumeDeepLink,
-                    onOpenOnboarding = { showOnboarding = true }
-                )
-            }
+            ZapApplyHomeRoot(
+                deepLinkUri = deepLinkUri,
+                onConsumeDeepLink = onConsumeDeepLink,
+                onOpenOnboarding = { showOnboarding = true }
+            )
         }
     }
 }
 
 @Composable
 private fun ZapApplyHomeRoot(
-    firebaseUser: FirebaseUser?,
     deepLinkUri: String?,
     onConsumeDeepLink: () -> Unit,
     onOpenOnboarding: () -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val viewModel: ZapApplyViewModel = viewModel(
-        key = firebaseUser?.uid ?: "local",
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                ensureFirebaseInitialized(app)
-                val db = runCatching {
-                    val databaseId = app.getString(R.string.firestore_database_id)
-                    FirebaseFirestore.getInstance(databaseId)
-                }.getOrElse {
-                    runCatching { FirebaseFirestore.getInstance() }.getOrNull()
-                }
                 ZapApplyViewModel(
-                    firestoreRepository = ZapApplyFirestoreRepository(db),
-                    aiRepository = GeminiAiRepository(app.applicationContext),
-                    currentUserId = firebaseUser?.uid,
-                    initialDisplayName = firebaseUser?.displayName.orEmpty(),
-                    initialEmail = firebaseUser?.email.orEmpty(),
-                    initialAvatarUrl = firebaseUser?.photoUrl?.toString().orEmpty()
+                    workspaceRepository = LocalWorkspaceRepository(app.applicationContext),
+                    aiRepository = BuiltInCareerRepository(app.applicationContext)
                 )
             }
         }
@@ -266,13 +214,6 @@ private fun ZapApplyHomeRoot(
         }
     }
 
-    LaunchedEffect(state.syncError) {
-        val err = state.syncError
-        if (!err.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(err)
-        }
-    }
-
     // BackHandler pops ATS_MATCH / TRACKER back to MORE, and other tabs back to TAILOR
     BackHandler(enabled = state.activeDestination != AppDestination.TAILOR) {
         when (state.activeDestination) {
@@ -280,32 +221,6 @@ private fun ZapApplyHomeRoot(
                 viewModel.selectDestination(AppDestination.MORE)
             else ->
                 viewModel.selectDestination(AppDestination.TAILOR)
-        }
-    }
-
-    val performSignIn: () -> Unit = {
-        onGoogleSignInClicked(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = { /* authStateFlow updates and switches session automatically */ },
-            onAuthError = { msg -> viewModel.showMessage(msg) },
-            scope = scope,
-            onAuthCancelled = {}
-        )
-    }
-
-    val performLogout: () -> Unit = {
-        viewModel.closeAccountDetailsSheet()
-        if (firebaseUser != null) {
-            NotificationHelper.postSystemNotification(
-                context,
-                ZapNotification(
-                    title = "Signed Out of Zap.AI",
-                    message = "You have safely signed out of your synced account.",
-                    category = ZapNotificationCategory.AUTH
-                )
-            )
-            signOutFromGoogleAndFirebase(credentialManager, scope)
         }
     }
 
@@ -322,8 +237,9 @@ private fun ZapApplyHomeRoot(
                     onOpenNotifications = viewModel::openNotificationsSheet,
                     onOpenMembership = viewModel::openMembershipSheet,
                     onOpenAccountDetails = viewModel::openAccountDetailsSheet,
-                    onSignIn = performSignIn,
-                    onLogout = performLogout
+                    onSignIn = { viewModel.openAuthSheet(startInSignUp = false) },
+                    onSignUp = { viewModel.openAuthSheet(startInSignUp = true) },
+                    onLogout = viewModel::logoutAccount
                 )
             },
             bottomBar = {
@@ -439,14 +355,25 @@ private fun ZapApplyHomeRoot(
         }
     }
 
+    if (state.showAuthSheet) {
+        AuthDialogSheet(
+            startInSignUp = state.authSheetStartInSignUp,
+            errorMessage = state.authErrorMessage,
+            onDismiss = viewModel::closeAuthSheet,
+            onSignIn = viewModel::signInWithEmail,
+            onSignUp = viewModel::signUpWithEmail,
+            onClearError = viewModel::clearAuthError
+        )
+    }
+
     if (state.showAccountDetailsSheet) {
         AccountDetailsSheet(
             userSlice = state.userSlice,
             onDismiss = viewModel::closeAccountDetailsSheet,
             onSaveNames = viewModel::updatePersonalNames,
             onUpgradeMembership = viewModel::openMembershipSheet,
-            onSignIn = performSignIn,
-            onLogout = performLogout
+            onSignIn = { viewModel.openAuthSheet(startInSignUp = false) },
+            onLogout = viewModel::logoutAccount
         )
     }
 
