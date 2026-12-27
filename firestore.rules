@@ -32,7 +32,8 @@ service cloud.firestore {
                'registrationDate', 'membershipTier', 'provider', 'avatarUrl', 'tailorsUsedThisMonth'
              ]) &&
              (!('membershipTier' in ui) || ui.membershipTier in ['silver', 'gold', 'platinum']) &&
-             (!('provider' in ui) || ui.provider in ['google', 'email', 'facebook']) &&
+             (!('provider' in ui) || ui.provider in ['google']) &&
+             (!('avatarUrl' in ui) || (ui.avatarUrl is string && ui.avatarUrl.size() <= 500)) &&
              (!('tailorsUsedThisMonth' in ui) || (ui.tailorsUsedThisMonth is int && ui.tailorsUsedThisMonth >= 0 && ui.tailorsUsedThisMonth <= 10000));
     }
 
@@ -74,7 +75,7 @@ service cloud.firestore {
              data.userId == request.auth.uid &&
              isValidPersonalDetails(data.personalDetails) &&
              isValidUserInformation(data.userInformation) &&
-             (!('cvInformation' in data) || isValidCvInformation(data.cvInformation)) &&
+             (!('cvInformation' in data) || data.cvInformation == null || isValidCvInformation(data.cvInformation)) &&
              isValidProfileInformation(data.profileInformation) &&
              isValidAtsMatchInformation(data.atsMatchInformation) &&
              data.trackerInformation is list &&

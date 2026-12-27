@@ -196,3 +196,23 @@ test("Cross-user isolation: Bob cannot read, list, or update Alice's zapApply do
     })
   );
 });
+
+test("Allows clearing cvInformation to null and enforces Google-only provider", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const nonGooglePayload = validCreatePayload(ALICE_UID);
+  nonGooglePayload.userInformation.provider = "email";
+  await assertFails(
+    aliceDb.collection("zapApply").doc(ALICE_UID).set(nonGooglePayload)
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("zapApply").doc(ALICE_UID).set(validCreatePayload(ALICE_UID))
+  );
+  await assertSucceeds(
+    aliceDb.collection("zapApply").doc(ALICE_UID).update({
+      cvInformation: null,
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+});
+

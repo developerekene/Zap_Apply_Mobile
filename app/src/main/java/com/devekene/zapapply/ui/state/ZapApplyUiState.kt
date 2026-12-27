@@ -115,7 +115,7 @@ data class TrackerUiState(
 
 data class ZapApplyRootUiState(
     val activeDestination: AppDestination = AppDestination.TAILOR,
-    val isSyncingProfile: Boolean = false,
+    val isSyncingProfile: Boolean = true,
     val syncError: String? = null,
     val userSlice: UserSliceState = UserSliceState(),
     val profileState: MasterProfileUiState = MasterProfileUiState(),
@@ -126,9 +126,6 @@ data class ZapApplyRootUiState(
     val showAccountDetailsSheet: Boolean = false,
     val showMembershipSheet: Boolean = false,
     val showNotificationsSheet: Boolean = false,
-    val showAuthSheet: Boolean = false,
-    val authSheetStartInSignUp: Boolean = false,
-    val authErrorMessage: String? = null,
     val pendingCheckoutTier: MembershipTier? = null,
     val notifications: List<ZapNotification> = emptyList(),
     val activeInAppBanner: ZapNotification? = null,

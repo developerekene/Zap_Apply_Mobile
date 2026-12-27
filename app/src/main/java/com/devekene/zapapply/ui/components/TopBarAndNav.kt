@@ -26,7 +26,6 @@ import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoFixHigh
@@ -85,7 +84,6 @@ fun ZapTopAppBar(
     onOpenMembership: () -> Unit,
     onOpenAccountDetails: () -> Unit,
     onSignIn: () -> Unit = {},
-    onSignUp: () -> Unit = onSignIn,
     onLogout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -271,7 +269,7 @@ fun ZapTopAppBar(
                                 )
                             } else {
                                 DropdownMenuItem(
-                                    text = { Text("Log In", color = Indigo600, fontWeight = FontWeight.SemiBold) },
+                                    text = { Text("Sign in with Google", color = Indigo600, fontWeight = FontWeight.SemiBold) },
                                     leadingIcon = {
                                         Icon(Icons.AutoMirrored.Outlined.Login, contentDescription = null, tint = Indigo600)
                                     },
@@ -279,18 +277,7 @@ fun ZapTopAppBar(
                                         menuExpanded = false
                                         onSignIn()
                                     },
-                                    modifier = Modifier.testTag("menu_login")
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Sign Up", color = Indigo700, fontWeight = FontWeight.SemiBold) },
-                                    leadingIcon = {
-                                        Icon(Icons.Outlined.PersonAdd, contentDescription = null, tint = Indigo700)
-                                    },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onSignUp()
-                                    },
-                                    modifier = Modifier.testTag("menu_signup")
+                                    modifier = Modifier.testTag("menu_login_google")
                                 )
                             }
                         }
