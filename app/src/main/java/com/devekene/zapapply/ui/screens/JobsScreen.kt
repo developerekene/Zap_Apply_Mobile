@@ -21,14 +21,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -40,9 +44,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import com.devekene.zapapply.domain.model.DirectJobRole
 import com.devekene.zapapply.domain.model.RecruitmentAgency
 import com.devekene.zapapply.domain.model.ResumeData
+import com.devekene.zapapply.domain.model.SavedJobAlert
 import com.devekene.zapapply.domain.model.VerifiedExperience
 import com.devekene.zapapply.domain.model.WorkMode
 import com.devekene.zapapply.ui.components.AppFooter
@@ -90,6 +97,11 @@ fun JobsScreen(
     onSelectSubTab: (JobsSubTab) -> Unit,
     onSelectWorkMode: (WorkMode) -> Unit,
     onTailorWithZap: (DirectJobRole) -> Unit,
+    onBookmarkJob: (DirectJobRole) -> Unit,
+    onCreateJobAlert: () -> Unit,
+    onToggleJobAlert: (String) -> Unit,
+    onDeleteJobAlert: (String) -> Unit,
+    onApplyJobAlert: (SavedJobAlert) -> Unit,
     onShowMessage: (String) -> Unit,
     onSelectDestination: (AppDestination) -> Unit,
     onOpenMembership: () -> Unit,
@@ -181,6 +193,18 @@ fun JobsScreen(
                     }
                 }
 
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onCreateJobAlert,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, Indigo600.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("jobs_save_alert_button")
+                ) {
+                    Icon(Icons.Outlined.NotificationsActive, contentDescription = null, tint = Indigo600, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Save Smart Job Alert (${jobsState.workModeFilter.label})", color = Indigo700)
+                }
+
                 Spacer(modifier = Modifier.height(12.dp))
                 Text("Quick Web Portals", style = MaterialTheme.typography.labelMedium, color = Slate600)
                 Spacer(modifier = Modifier.height(6.dp))
@@ -202,6 +226,71 @@ fun JobsScreen(
                     }
                     PortalButton("Reed (UK)") {
                         openExternalUrl(context, "https://www.reed.co.uk/jobs?keywords=$encRole&location=$encLoc")
+                    }
+                }
+            }
+
+            // Upgrade #5: Saved Job Alerts Panel (synced with Firestore)
+            if (jobsState.savedAlerts.isNotEmpty()) {
+                ZapCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.NotificationsActive, contentDescription = null, tint = Indigo600, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Saved Job Alerts (${jobsState.savedAlerts.size})", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = Slate900)
+                        }
+                        Text("≥75% match alerts", style = MaterialTheme.typography.labelSmall, color = Emerald700)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        jobsState.savedAlerts.forEach { alert ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Slate50,
+                                border = BorderStroke(1.dp, Slate200),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = alert.roleQuery.ifBlank { "All Roles" },
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                            color = Slate900
+                                        )
+                                        Text(
+                                            text = "${alert.locationQuery.ifBlank { "Any Location" }} • ${alert.workMode.label} • ≥${alert.minMatchScore}%",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Slate600
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = { onApplyJobAlert(alert) },
+                                        modifier = Modifier.testTag("run_alert_${alert.id}")
+                                    ) {
+                                        Text("Run", color = Indigo600)
+                                    }
+                                    Switch(
+                                        checked = alert.enabled,
+                                        onCheckedChange = { onToggleJobAlert(alert.id) },
+                                        modifier = Modifier.testTag("toggle_alert_${alert.id}")
+                                    )
+                                    IconButton(
+                                        onClick = { onDeleteJobAlert(alert.id) },
+                                        modifier = Modifier.testTag("delete_alert_${alert.id}")
+                                    ) {
+                                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete job alert", tint = Rose600)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -247,7 +336,7 @@ fun JobsScreen(
                 if (filteredJobs.isEmpty() && !jobsState.isSearching) {
                     ZapCard {
                         Text(
-                            text = "Tap \"Find Matching Roles & Headhunters\" above to discover AI-matched direct employer openings and specialist recruiters.",
+                            text = "Tap \"Find Matching Roles & Headhunters\" above to discover matched direct employer openings and specialist recruiters.",
                             style = MaterialTheme.typography.bodySmall,
                             color = Slate600
                         )
@@ -257,6 +346,8 @@ fun JobsScreen(
                 filteredJobs.forEach { job ->
                     DirectJobCard(
                         job = job,
+                        isBookmarked = jobsState.bookmarkedJobIds.contains(job.id),
+                        onBookmark = { onBookmarkJob(job) },
                         onApplyWebsite = { openExternalUrl(context, job.companyCareersUrl) },
                         onOpenPortal = { url -> openExternalUrl(context, url) },
                         onTailorWithZap = { onTailorWithZap(job) }
@@ -297,7 +388,7 @@ private fun PortalButton(label: String, onClick: () -> Unit) {
         onClick = onClick,
         shape = RoundedCornerShape(8.dp),
         border = BorderStroke(1.dp, Slate200),
-        modifier = Modifier.height(38.dp)
+        modifier = Modifier.height(48.dp)
     ) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = Slate900)
         Spacer(modifier = Modifier.width(4.dp))
@@ -309,6 +400,8 @@ private fun PortalButton(label: String, onClick: () -> Unit) {
 @Composable
 private fun DirectJobCard(
     job: DirectJobRole,
+    isBookmarked: Boolean,
+    onBookmark: () -> Unit,
     onApplyWebsite: () -> Unit,
     onOpenPortal: (String) -> Unit,
     onTailorWithZap: () -> Unit
@@ -342,13 +435,25 @@ private fun DirectJobCard(
                 Text(job.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = Slate900)
                 Text("${job.company} • ${job.location}", style = MaterialTheme.typography.bodySmall, color = Slate600)
             }
-            Surface(shape = RoundedCornerShape(10.dp), color = Emerald50, border = BorderStroke(1.dp, Emerald100)) {
-                Text(
-                    text = "${job.matchScore}% Match",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = Emerald700,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = RoundedCornerShape(10.dp), color = Emerald50, border = BorderStroke(1.dp, Emerald100)) {
+                    Text(
+                        text = "${job.matchScore}% Match",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Emerald700,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onBookmark,
+                    modifier = Modifier.testTag("bookmark_job_${job.id}")
+                ) {
+                    Icon(
+                        imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
+                        contentDescription = if (isBookmarked) "Bookmarked in tracker" else "Bookmark job to tracker",
+                        tint = if (isBookmarked) Indigo600 else Slate600
+                    )
+                }
             }
         }
 
@@ -394,7 +499,7 @@ private fun DirectJobCard(
         }
 
         Spacer(modifier = Modifier.height(8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             PortalButton("LinkedIn") { onOpenPortal(job.linkedInUrl) }
             PortalButton("Indeed") { onOpenPortal(job.indeedUrl) }
             PortalButton("Reed") { onOpenPortal(job.reedUrl) }

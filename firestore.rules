@@ -79,7 +79,8 @@ service cloud.firestore {
              isValidProfileInformation(data.profileInformation) &&
              isValidAtsMatchInformation(data.atsMatchInformation) &&
              data.trackerInformation is list &&
-             data.trackerInformation.size() <= 100;
+             data.trackerInformation.size() <= 100 &&
+             (!('savedJobAlerts' in data) || (data.savedJobAlerts is list && data.savedJobAlerts.size() <= 20));
     }
 
     match /zapApply/{userId} {
@@ -97,7 +98,7 @@ service cloud.firestore {
                        request.resource.data.keys().hasOnly([
                          'userId', 'personalDetails', 'userInformation', 'cvInformation',
                          'profileInformation', 'atsMatchInformation', 'trackerInformation',
-                         'createdAt', 'updatedAt'
+                         'savedJobAlerts', 'createdAt', 'updatedAt'
                        ]) &&
                        request.resource.data.createdAt is timestamp &&
                        request.resource.data.createdAt <= request.time &&
@@ -116,7 +117,7 @@ service cloud.firestore {
                        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                          'personalDetails', 'userInformation', 'cvInformation',
                          'profileInformation', 'atsMatchInformation', 'trackerInformation',
-                         'updatedAt'
+                         'savedJobAlerts', 'updatedAt'
                        ]);
 
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;

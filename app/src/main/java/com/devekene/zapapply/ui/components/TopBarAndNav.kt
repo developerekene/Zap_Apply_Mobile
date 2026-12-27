@@ -23,11 +23,13 @@ import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Person
@@ -291,6 +293,7 @@ fun ZapTopAppBar(
 
 private fun tabIcons(tab: MainTab): Pair<ImageVector, ImageVector> = when (tab) {
     MainTab.TAILOR -> Icons.Rounded.AutoFixHigh to Icons.Outlined.AutoFixHigh
+    MainTab.COACH -> Icons.Rounded.AutoAwesome to Icons.Outlined.AutoAwesome
     MainTab.JOBS -> Icons.Rounded.Work to Icons.Outlined.WorkOutline
     MainTab.PROFILE -> Icons.Rounded.Person to Icons.Outlined.Person
     MainTab.MORE -> Icons.Rounded.Apps to Icons.Outlined.Apps

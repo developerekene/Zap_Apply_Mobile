@@ -38,9 +38,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.devekene.zapapply.data.builtin.BuiltInCareerRepository
+import com.devekene.zapapply.data.ai.GeminiAiRepository
 import com.devekene.zapapply.data.firebase.ZapApplyFirestoreRepository
 import com.devekene.zapapply.data.firebase.authStateFlow
+import com.devekene.zapapply.data.firebase.configureAppCheck
 import com.devekene.zapapply.data.firebase.signOutFromGoogleAndFirebase
 import com.devekene.zapapply.domain.util.NotificationHelper
 import com.devekene.zapapply.domain.util.ZapNotification
@@ -53,7 +54,10 @@ import com.devekene.zapapply.ui.components.NotificationsBottomSheet
 import com.devekene.zapapply.ui.components.ZapBottomNavigationBar
 import com.devekene.zapapply.ui.components.ZapNavigationRail
 import com.devekene.zapapply.ui.components.ZapTopAppBar
+import com.devekene.zapapply.ui.screens.AiCoachScreen
+import com.devekene.zapapply.ui.screens.AnalyticsScreen
 import com.devekene.zapapply.ui.screens.AtsMatchScreen
+import com.devekene.zapapply.ui.screens.InterviewPrepScreen
 import com.devekene.zapapply.ui.screens.JobsScreen
 import com.devekene.zapapply.ui.screens.MoreScreen
 import com.devekene.zapapply.ui.screens.OnboardingScreen
@@ -75,9 +79,13 @@ import kotlinx.coroutines.delay
 class MainActivity : ComponentActivity() {
 
     private var pendingDeepLink by mutableStateOf<String?>(null)
+    private var pendingSharedJobText by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // CRITICAL: Configure Firebase App Check BEFORE setContent, ViewModels, or any Firebase calls.
+        configureAppCheck(this, intent)
+
         runCatching { enableEdgeToEdge() }
             .onFailure { android.util.Log.w("MainActivity", "enableEdgeToEdge skipped: ${it.message}") }
         try {
@@ -85,13 +93,15 @@ class MainActivity : ComponentActivity() {
         } catch (t: Throwable) {
             android.util.Log.e("MainActivity", "NotificationHelper ensureChannel error", t)
         }
-        pendingDeepLink = intent?.dataString
+        extractIncomingIntent(intent)
 
         setContent {
             ZapApplyTheme {
                 AppNavigation(
                     deepLinkUri = pendingDeepLink,
-                    onConsumeDeepLink = { pendingDeepLink = null }
+                    onConsumeDeepLink = { pendingDeepLink = null },
+                    sharedJobText = pendingSharedJobText,
+                    onConsumeSharedJobText = { pendingSharedJobText = null }
                 )
             }
         }
@@ -99,14 +109,31 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        pendingDeepLink = intent.dataString
+        setIntent(intent)
+        extractIncomingIntent(intent)
+    }
+
+    private fun extractIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty().trim()
+            val body = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().trim()
+            val combined = listOf(subject, body).filter { it.isNotBlank() }.joinToString("\n\n")
+            if (combined.isNotBlank()) {
+                pendingSharedJobText = combined
+            }
+        } else if (!intent.dataString.isNullOrBlank()) {
+            pendingDeepLink = intent.dataString
+        }
     }
 }
 
 @Composable
 fun AppNavigation(
     deepLinkUri: String?,
-    onConsumeDeepLink: () -> Unit
+    onConsumeDeepLink: () -> Unit,
+    sharedJobText: String?,
+    onConsumeSharedJobText: () -> Unit
 ) {
     val auth = remember { Firebase.auth }
     val currentUser by remember(auth) { auth.authStateFlow() }
@@ -120,6 +147,14 @@ fun AppNavigation(
         if (!splashFinished) {
             delay(SplashConstants.SPLASH_DURATION_MS)
             splashFinished = true
+        }
+    }
+
+    // If user shared a job into Zap Apply, skip splash/onboarding right to signed-in experience
+    LaunchedEffect(sharedJobText) {
+        if (!sharedJobText.isNullOrBlank()) {
+            splashFinished = true
+            showOnboarding = false
         }
     }
 
@@ -152,6 +187,8 @@ fun AppNavigation(
                     firebaseUser = signedInUser,
                     deepLinkUri = deepLinkUri,
                     onConsumeDeepLink = onConsumeDeepLink,
+                    sharedJobText = sharedJobText,
+                    onConsumeSharedJobText = onConsumeSharedJobText,
                     onOpenOnboarding = { showOnboarding = true }
                 )
             }
@@ -164,6 +201,8 @@ private fun ZapApplyHomeRoot(
     firebaseUser: FirebaseUser,
     deepLinkUri: String?,
     onConsumeDeepLink: () -> Unit,
+    sharedJobText: String?,
+    onConsumeSharedJobText: () -> Unit,
     onOpenOnboarding: () -> Unit
 ) {
     val context = LocalContext.current
@@ -182,7 +221,7 @@ private fun ZapApplyHomeRoot(
                 )
                 ZapApplyViewModel(
                     firestoreRepository = ZapApplyFirestoreRepository(db = db),
-                    aiRepository = BuiltInCareerRepository(app.applicationContext),
+                    aiRepository = GeminiAiRepository(app.applicationContext),
                     currentUserId = firebaseUser.uid,
                     initialDisplayName = firebaseUser.displayName.orEmpty(),
                     initialEmail = firebaseUser.email.orEmpty(),
@@ -207,6 +246,13 @@ private fun ZapApplyHomeRoot(
         }
     }
 
+    LaunchedEffect(sharedJobText) {
+        if (!sharedJobText.isNullOrBlank()) {
+            viewModel.handleSharedJobText(sharedJobText)
+            onConsumeSharedJobText()
+        }
+    }
+
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var hasNotificationPermission by remember {
@@ -222,7 +268,7 @@ private fun ZapApplyHomeRoot(
                 context,
                 ZapNotification(
                     title = "Push Notifications Enabled",
-                    message = "You will receive alerts for tailored CVs, PDF downloads, and account activity.",
+                    message = "You will receive alerts for tailored CVs, job alerts, follow-ups, and account activity.",
                     category = ZapNotificationCategory.AUTH
                 )
             )
@@ -265,10 +311,13 @@ private fun ZapApplyHomeRoot(
         }
     }
 
-    // BackHandler pops ATS_MATCH / TRACKER back to MORE, and other tabs back to TAILOR
+    // BackHandler pops sub-screens back to MORE, and primary tabs back to TAILOR
     BackHandler(enabled = state.activeDestination != AppDestination.TAILOR) {
         when (state.activeDestination) {
-            AppDestination.ATS_MATCH, AppDestination.TRACKER ->
+            AppDestination.ATS_MATCH,
+            AppDestination.TRACKER,
+            AppDestination.INTERVIEW_PREP,
+            AppDestination.ANALYTICS ->
                 viewModel.selectDestination(AppDestination.MORE)
             else ->
                 viewModel.selectDestination(AppDestination.TAILOR)
@@ -318,16 +367,30 @@ private fun ZapApplyHomeRoot(
                             tailorState = state.tailorState,
                             verifiedExperience = state.profileState.verifiedExperience,
                             onJobDetailsInputChanged = viewModel::updateTailorJobDetailsInput,
+                            onDismissSharedNotice = viewModel::dismissSharedNotice,
                             onRunTailor = viewModel::runOneClickTailor,
                             onSelectOutputTab = viewModel::selectTailorOutputTab,
                             onToggleDensity = viewModel::toggleResumeDensity,
+                            onSelectTemplate = viewModel::selectCvTemplate,
                             onChangeCoverLetterText = viewModel::updateEditableCoverLetter,
                             onRegenerateTone = viewModel::regenerateCoverLetterTone,
                             onSaveToTracker = viewModel::saveCurrentPackageToTracker,
+                            onAskCoachAboutJob = viewModel::askCoachWithPrompt,
                             onShowMessage = viewModel::showMessage,
                             onNotifyAction = viewModel::notifyAction,
                             onSelectDestination = viewModel::selectDestination,
                             onOpenMembership = viewModel::openMembershipSheet
+                        )
+
+                        AppDestination.COACH -> AiCoachScreen(
+                            coachState = state.coachState,
+                            hasProfileData = state.profileState.hasProfileData,
+                            verifiedExperience = state.profileState.verifiedExperience,
+                            atsScore = state.liveAtsAudit.overallScore,
+                            trackedCount = state.trackerState.totalCount,
+                            onSendMessage = viewModel::sendCoachMessage,
+                            onClearChat = viewModel::clearCoachChat,
+                            onShowMessage = viewModel::showMessage
                         )
 
                         AppDestination.JOBS -> JobsScreen(
@@ -339,6 +402,11 @@ private fun ZapApplyHomeRoot(
                             onSelectSubTab = viewModel::selectJobsSubTab,
                             onSelectWorkMode = viewModel::selectWorkModeFilter,
                             onTailorWithZap = viewModel::tailorWithZapFromJob,
+                            onBookmarkJob = viewModel::bookmarkJobToTracker,
+                            onCreateJobAlert = viewModel::createJobAlert,
+                            onToggleJobAlert = viewModel::toggleJobAlert,
+                            onDeleteJobAlert = viewModel::deleteJobAlert,
+                            onApplyJobAlert = viewModel::applyJobAlert,
                             onShowMessage = viewModel::showMessage,
                             onSelectDestination = viewModel::selectDestination,
                             onOpenMembership = viewModel::openMembershipSheet
@@ -354,6 +422,18 @@ private fun ZapApplyHomeRoot(
                             onClearProfile = viewModel::clearMasterProfile,
                             onUpdateContact = viewModel::updateContactInfo,
                             onUpdateSummary = viewModel::updateSummary,
+                            onSaveExperience = viewModel::saveExperience,
+                            onDeleteExperience = viewModel::deleteExperience,
+                            onMoveExperience = viewModel::moveExperience,
+                            onUpdateSkills = viewModel::updateSkills,
+                            onSaveEducation = viewModel::saveEducation,
+                            onDeleteEducation = viewModel::deleteEducation,
+                            onSaveProject = viewModel::saveProject,
+                            onDeleteProject = viewModel::deleteProject,
+                            onOpenBulletCoach = viewModel::openBulletCoach,
+                            onRunBulletCoach = viewModel::runBulletCoach,
+                            onApplyBulletRewrite = viewModel::applyBulletRewrite,
+                            onDismissBulletCoach = viewModel::dismissBulletCoach,
                             onExploreMatchingRoles = viewModel::exploreMatchingRolesFromProfile,
                             onSelectDestination = viewModel::selectDestination,
                             onOpenMembership = viewModel::openMembershipSheet
@@ -363,6 +443,9 @@ private fun ZapApplyHomeRoot(
                             userSlice = state.userSlice,
                             atsScore = state.liveAtsAudit.overallScore,
                             trackedCount = state.trackerState.totalCount,
+                            onOpenAiCoach = { viewModel.selectDestination(AppDestination.COACH) },
+                            onOpenInterviewPrep = { viewModel.selectDestination(AppDestination.INTERVIEW_PREP) },
+                            onOpenAnalytics = { viewModel.selectDestination(AppDestination.ANALYTICS) },
                             onOpenAtsMatch = { viewModel.selectDestination(AppDestination.ATS_MATCH) },
                             onOpenTracker = { viewModel.selectDestination(AppDestination.TRACKER) },
                             onOpenAccountDetails = viewModel::openAccountDetailsSheet,
@@ -385,8 +468,39 @@ private fun ZapApplyHomeRoot(
                             onStatusFilterSelected = viewModel::selectTrackerStatusFilter,
                             onStatusUpdated = viewModel::updateTrackedApplicationStatus,
                             onNotesUpdated = viewModel::updateTrackedApplicationNotes,
+                            onScheduleFollowUp = viewModel::scheduleFollowUp,
                             onDeleteApplication = viewModel::deleteTrackedApplication,
                             onReopenInTailor = viewModel::reopenApplicationInTailor,
+                            onOpenOutreach = viewModel::openOutreachDialog,
+                            onGenerateOutreach = viewModel::generateOutreach,
+                            onDismissOutreach = viewModel::dismissOutreachDialog,
+                            onOpenVault = viewModel::openVaultDialog,
+                            onDismissVault = viewModel::dismissVaultDialog,
+                            onOpenInterviewPrep = viewModel::openInterviewPrepForApp,
+                            onShowMessage = viewModel::showMessage,
+                            onBackToMore = { viewModel.selectDestination(AppDestination.MORE) },
+                            onSelectDestination = viewModel::selectDestination,
+                            onOpenMembership = viewModel::openMembershipSheet
+                        )
+
+                        AppDestination.INTERVIEW_PREP -> InterviewPrepScreen(
+                            prepState = state.interviewPrepState,
+                            onUpdateTargetRole = viewModel::updateInterviewPrepTarget,
+                            onGenerateQuestions = viewModel::generateInterviewPrepQuestions,
+                            onUpdateDraftAnswer = viewModel::updateInterviewDraftAnswer,
+                            onEvaluateAnswer = viewModel::evaluateInterviewAnswer,
+                            onAskCoachAboutInterview = viewModel::askCoachWithPrompt,
+                            onBackToMore = { viewModel.selectDestination(AppDestination.MORE) },
+                            onSelectDestination = viewModel::selectDestination,
+                            onOpenMembership = viewModel::openMembershipSheet
+                        )
+
+                        AppDestination.ANALYTICS -> AnalyticsScreen(
+                            applications = state.trackerState.applications,
+                            liveAtsAudit = state.liveAtsAudit,
+                            tailorsUsedThisMonth = state.userSlice.tailorsUsedThisMonth,
+                            onAddMissingSkill = viewModel::addSkillToMasterTechnical,
+                            onAskCoachStrategy = viewModel::askCoachWithPrompt,
                             onBackToMore = { viewModel.selectDestination(AppDestination.MORE) },
                             onSelectDestination = viewModel::selectDestination,
                             onOpenMembership = viewModel::openMembershipSheet

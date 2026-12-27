@@ -216,3 +216,45 @@ test("Allows clearing cvInformation to null and enforces Google-only provider", 
   );
 });
 
+test("Allows bounded savedJobAlerts and tracker document vault updates, rejecting >20 alerts", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  await assertSucceeds(
+    aliceDb.collection("zapApply").doc(ALICE_UID).set(validCreatePayload(ALICE_UID))
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("zapApply").doc(ALICE_UID).update({
+      savedJobAlerts: [
+        {
+          alertId: "alert_1",
+          roleQuery: "Senior Android Engineer",
+          locationQuery: "London",
+          workMode: "HYBRID",
+          minMatchScore: 75,
+          enabled: true,
+          createdDate: "2026-12-27",
+        },
+      ],
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+
+  const tooManyAlerts = Array.from({ length: 21 }, (_, idx) => ({
+    alertId: `alert_${idx}`,
+    roleQuery: "Engineer",
+    locationQuery: "Remote",
+    workMode: "ALL",
+    minMatchScore: 75,
+    enabled: true,
+    createdDate: "2026-12-27",
+  }));
+
+  await assertFails(
+    aliceDb.collection("zapApply").doc(ALICE_UID).update({
+      savedJobAlerts: tooManyAlerts,
+      updatedAt: new Date(Date.now() - 50),
+    })
+  );
+});
+
+

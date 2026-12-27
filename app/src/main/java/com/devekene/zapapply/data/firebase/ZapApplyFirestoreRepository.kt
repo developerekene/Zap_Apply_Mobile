@@ -8,15 +8,18 @@ import com.devekene.zapapply.domain.model.AuthProvider
 import com.devekene.zapapply.domain.model.ComplianceCheckItem
 import com.devekene.zapapply.domain.model.ContactInfo
 import com.devekene.zapapply.domain.model.CvAttachmentMeta
+import com.devekene.zapapply.domain.model.CvTemplateStyle
 import com.devekene.zapapply.domain.model.EducationItem
 import com.devekene.zapapply.domain.model.ExperienceItem
 import com.devekene.zapapply.domain.model.MembershipTier
 import com.devekene.zapapply.domain.model.ProjectItem
 import com.devekene.zapapply.domain.model.ResumeData
+import com.devekene.zapapply.domain.model.SavedJobAlert
 import com.devekene.zapapply.domain.model.SkillsProfile
 import com.devekene.zapapply.domain.model.TrackedApplication
 import com.devekene.zapapply.domain.model.UserSliceState
 import com.devekene.zapapply.domain.model.VerifiedExperience
+import com.devekene.zapapply.domain.model.WorkMode
 import com.devekene.zapapply.domain.util.ExperienceCalculator
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -40,7 +43,8 @@ data class ZapApplyUserDocument(
     val attachment: CvAttachmentMeta? = null,
     val rawCvText: String = "",
     val atsAudit: AtsAuditReport? = null,
-    val trackedApplications: List<TrackedApplication> = emptyList()
+    val trackedApplications: List<TrackedApplication> = emptyList(),
+    val savedJobAlerts: List<SavedJobAlert> = emptyList()
 )
 
 class ZapApplyFirestoreRepository(
@@ -130,6 +134,7 @@ class ZapApplyFirestoreRepository(
                 ),
                 "atsMatchInformation" to buildAtsAuditMap(AtsAuditReport()),
                 "trackerInformation" to emptyList<Map<String, Any>>(),
+                "savedJobAlerts" to emptyList<Map<String, Any>>(),
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -320,12 +325,54 @@ class ZapApplyFirestoreRepository(
                     "notes" to app.notes.take(1000),
                     "appliedDate" to app.appliedDate.take(40),
                     "jobDescription" to app.jobDescription.take(3000),
-                    "jobUrl" to app.jobUrl.take(400)
+                    "jobUrl" to app.jobUrl.take(400),
+                    "followUpDate" to app.followUpDate.take(40),
+                    "followUpNote" to app.followUpNote.take(300),
+                    "templateStyle" to app.templateStyle.id,
+                    "savedTailoredCvText" to app.savedTailoredCvText.take(6000),
+                    "savedCoverLetterText" to app.savedCoverLetterText.take(4000),
+                    "savedStarText" to app.savedStarText.take(4000),
+                    "missingKeywordsSnapshot" to app.missingKeywordsSnapshot.take(20)
                 )
             }
             docRef.update(
                 mapOf(
                     "trackerInformation" to listPayload,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveJobAlerts(
+        userId: String,
+        alerts: List<SavedJobAlert>
+    ): Result<Unit> {
+        val docPath = "$COLLECTION_ZAP_APPLY/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user changed; refusing cross-user write." }
+            val docRef = db.collection(COLLECTION_ZAP_APPLY).document(userId)
+            val payload = alerts.take(20).map { alert ->
+                mapOf(
+                    "alertId" to alert.id,
+                    "roleQuery" to alert.roleQuery.take(120),
+                    "locationQuery" to alert.locationQuery.take(120),
+                    "workMode" to alert.workMode.name,
+                    "minMatchScore" to alert.minMatchScore.coerceIn(0, 100),
+                    "enabled" to alert.enabled,
+                    "createdDate" to alert.createdDate.take(40)
+                )
+            }
+            docRef.update(
+                mapOf(
+                    "savedJobAlerts" to payload,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -544,7 +591,29 @@ class ZapApplyFirestoreRepository(
                 notes = item["notes"] as? String ?: "",
                 appliedDate = item["appliedDate"] as? String ?: "",
                 jobDescription = item["jobDescription"] as? String ?: "",
-                jobUrl = item["jobUrl"] as? String ?: ""
+                jobUrl = item["jobUrl"] as? String ?: "",
+                followUpDate = item["followUpDate"] as? String ?: "",
+                followUpNote = item["followUpNote"] as? String ?: "",
+                templateStyle = CvTemplateStyle.fromId(item["templateStyle"] as? String),
+                savedTailoredCvText = item["savedTailoredCvText"] as? String ?: "",
+                savedCoverLetterText = item["savedCoverLetterText"] as? String ?: "",
+                savedStarText = item["savedStarText"] as? String ?: "",
+                missingKeywordsSnapshot = asStringList(item["missingKeywordsSnapshot"])
+            )
+        }
+
+        val alertsRaw = data["savedJobAlerts"] as? List<Map<String, Any?>> ?: emptyList()
+        val alerts = alertsRaw.mapIndexed { idx, item ->
+            val wmName = item["workMode"] as? String
+            val wm = WorkMode.entries.firstOrNull { it.name.equals(wmName, ignoreCase = true) } ?: WorkMode.ALL
+            SavedJobAlert(
+                id = (item["alertId"] as? String) ?: "alert_$idx",
+                roleQuery = item["roleQuery"] as? String ?: "",
+                locationQuery = item["locationQuery"] as? String ?: "",
+                workMode = wm,
+                minMatchScore = (item["minMatchScore"] as? Number)?.toInt() ?: 75,
+                enabled = item["enabled"] as? Boolean ?: true,
+                createdDate = item["createdDate"] as? String ?: ""
             )
         }
 
@@ -554,7 +623,8 @@ class ZapApplyFirestoreRepository(
             attachment = attachment,
             rawCvText = rawCvText,
             atsAudit = atsAudit,
-            trackedApplications = tracked
+            trackedApplications = tracked,
+            savedJobAlerts = alerts
         )
     }
 

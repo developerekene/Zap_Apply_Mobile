@@ -21,6 +21,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
@@ -61,9 +64,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.devekene.zapapply.R
 import com.devekene.zapapply.domain.model.ContactInfo
+import com.devekene.zapapply.domain.model.EducationItem
+import com.devekene.zapapply.domain.model.ExperienceItem
+import com.devekene.zapapply.domain.model.ProjectItem
+import com.devekene.zapapply.domain.model.SkillsProfile
 import com.devekene.zapapply.domain.util.DocumentTextExtractor
 import com.devekene.zapapply.domain.util.ExtractedDocument
 import com.devekene.zapapply.ui.components.AppFooter
+import com.devekene.zapapply.ui.components.BulletCoachDialog
+import com.devekene.zapapply.ui.components.EditEducationDialog
+import com.devekene.zapapply.ui.components.EditExperienceDialog
+import com.devekene.zapapply.ui.components.EditProjectDialog
+import com.devekene.zapapply.ui.components.EditSkillsDialog
 import com.devekene.zapapply.ui.components.ZapCard
 import com.devekene.zapapply.ui.state.AppDestination
 import com.devekene.zapapply.ui.state.MasterProfileUiState
@@ -95,6 +107,18 @@ fun ProfileScreen(
     onClearProfile: () -> Unit,
     onUpdateContact: (ContactInfo) -> Unit,
     onUpdateSummary: (String) -> Unit,
+    onSaveExperience: (ExperienceItem) -> Unit,
+    onDeleteExperience: (String) -> Unit,
+    onMoveExperience: (Int, Int) -> Unit,
+    onUpdateSkills: (SkillsProfile) -> Unit,
+    onSaveEducation: (EducationItem) -> Unit,
+    onDeleteEducation: (String) -> Unit,
+    onSaveProject: (ProjectItem) -> Unit,
+    onDeleteProject: (String) -> Unit,
+    onOpenBulletCoach: (expId: String, bulletIndex: Int) -> Unit,
+    onRunBulletCoach: (metricContext: String) -> Unit,
+    onApplyBulletRewrite: (String) -> Unit,
+    onDismissBulletCoach: () -> Unit,
     onExploreMatchingRoles: () -> Unit,
     onSelectDestination: (AppDestination) -> Unit,
     onOpenMembership: () -> Unit,
@@ -105,6 +129,10 @@ fun ProfileScreen(
     var showPasteModal by remember { mutableStateOf(false) }
     var showEditContactModal by remember { mutableStateOf(false) }
     var showEditSummaryModal by remember { mutableStateOf(false) }
+    var showEditSkillsModal by remember { mutableStateOf(false) }
+    var editingExperience by remember { mutableStateOf<Pair<Boolean, ExperienceItem?>>(false to null) }
+    var editingEducation by remember { mutableStateOf<Pair<Boolean, EducationItem?>>(false to null) }
+    var editingProject by remember { mutableStateOf<Pair<Boolean, ProjectItem?>>(false to null) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -149,7 +177,7 @@ fun ProfileScreen(
                     color = Slate900
                 )
                 Text(
-                    text = "Upload your PDF, DOCX, TXT, or resume image. Every tailored CV preserves your exact verified timeline.",
+                    text = "Upload PDF, DOCX, TXT, or CV images for Gemini parsing — or edit every role, bullet, skill, education & project directly.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Slate600,
                     modifier = Modifier.padding(top = 4.dp)
@@ -169,35 +197,24 @@ fun ProfileScreen(
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(
                         onClick = { filePickerLauncher.launch(supportedMimeTypes) },
                         enabled = !profileState.isParsing,
                         colors = ButtonDefaults.buttonColors(containerColor = Indigo600),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("upload_cv_button")
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("upload_cv_button")
                     ) {
                         Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Upload CV")
                     }
-
                     OutlinedButton(
                         onClick = { showPasteModal = true },
                         enabled = !profileState.isParsing,
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, Slate200),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("paste_cv_button")
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("paste_cv_button")
                     ) {
                         Icon(Icons.Outlined.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
@@ -209,9 +226,7 @@ fun ProfileScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     TextButton(
                         onClick = onLoadSampleCv,
-                        modifier = Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .testTag("load_sample_cv_button")
+                        modifier = Modifier.align(Alignment.CenterHorizontally).testTag("load_sample_cv_button")
                     ) {
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
@@ -224,41 +239,23 @@ fun ProfileScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text("Analyzing and structuring your resume...", style = MaterialTheme.typography.bodySmall, color = Indigo600)
+                        Text("Gemini is analyzing and structuring your resume...", style = MaterialTheme.typography.bodySmall, color = Indigo600)
                     }
                 }
 
                 profileState.errorMessage?.let { err ->
-                    Text(
-                        text = err,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Rose600,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
+                    Text(text = err, style = MaterialTheme.typography.bodySmall, color = Rose600, modifier = Modifier.padding(top = 8.dp))
                 }
             }
 
             profileState.attachment?.let { meta ->
                 ZapCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Outlined.Description, contentDescription = null, tint = Indigo600)
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text(meta.fileName, style = MaterialTheme.typography.titleSmall, color = Slate900)
-                                Text(
-                                    text = "Uploaded ${meta.uploadDate} • ${meta.fileSize}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Slate600
-                                )
-                            }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Description, contentDescription = null, tint = Indigo600)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(meta.fileName, style = MaterialTheme.typography.titleSmall, color = Slate900)
+                            Text("Uploaded ${meta.uploadDate} • ${meta.fileSize}", style = MaterialTheme.typography.bodySmall, color = Slate600)
                         }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
@@ -267,32 +264,20 @@ fun ProfileScreen(
                             onClick = { filePickerLauncher.launch(supportedMimeTypes) },
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f).height(44.dp)
-                        ) {
-                            Text("Replace CV")
-                        }
+                        ) { Text("Replace CV") }
                         OutlinedButton(
                             onClick = onRemoveCvAttachment,
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f).height(44.dp)
-                        ) {
-                            Text("Remove CV")
-                        }
+                        ) { Text("Remove CV") }
                     }
                 }
             }
 
             if (profileState.resumeData.experience.isNotEmpty()) {
-                ZapCard(
-                    containerColor = Emerald50,
-                    borderColor = Emerald100
-                ) {
+                ZapCard(containerColor = Emerald50, borderColor = Emerald100) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Outlined.Verified,
-                            contentDescription = "Verified experience",
-                            tint = Emerald600,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        Icon(Icons.Outlined.Verified, contentDescription = "Verified experience", tint = Emerald600, modifier = Modifier.size(22.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
@@ -313,10 +298,7 @@ fun ProfileScreen(
                         onClick = onExploreMatchingRoles,
                         colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("explore_matching_roles_cta")
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("explore_matching_roles_cta")
                     ) {
                         Icon(Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
@@ -325,115 +307,191 @@ fun ProfileScreen(
                 }
             }
 
-            if (profileState.hasProfileData) {
-                val resume = profileState.resumeData
+            val resume = profileState.resumeData
 
-                ZapCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Contact Details", style = MaterialTheme.typography.titleMedium, color = Slate900)
-                        IconButton(onClick = { showEditContactModal = true }) {
-                            Icon(Icons.Outlined.Edit, contentDescription = "Edit contact details", tint = Indigo600)
-                        }
-                    }
-                    Text(resume.contact.formattedHeaderBlock(), style = MaterialTheme.typography.bodyMedium, color = Slate600)
-                }
-
-                ZapCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Executive Summary", style = MaterialTheme.typography.titleMedium, color = Slate900)
-                        IconButton(onClick = { showEditSummaryModal = true }) {
-                            Icon(Icons.Outlined.Edit, contentDescription = "Edit summary", tint = Indigo600)
-                        }
-                    }
-                    Text(resume.summary, style = MaterialTheme.typography.bodyMedium, color = Slate900)
-                    if (resume.strengths.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        resume.strengths.forEach { s ->
-                            Text("• $s", style = MaterialTheme.typography.bodySmall, color = Slate600)
-                        }
+            // Contact Details
+            ZapCard {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Contact Details", style = MaterialTheme.typography.titleMedium, color = Slate900)
+                    IconButton(onClick = { showEditContactModal = true }) {
+                        Icon(Icons.Outlined.Edit, contentDescription = "Edit contact details", tint = Indigo600)
                     }
                 }
+                Text(
+                    text = if (resume.contact.fullName.isNotBlank() || resume.contact.email.isNotBlank()) {
+                        resume.contact.formattedHeaderBlock()
+                    } else {
+                        "Tap edit to add your full name, email, phone, location, and LinkedIn."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Slate600
+                )
+            }
 
-                ZapCard {
+            // Executive Summary
+            ZapCard {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Executive Summary", style = MaterialTheme.typography.titleMedium, color = Slate900)
+                    IconButton(onClick = { showEditSummaryModal = true }) {
+                        Icon(Icons.Outlined.Edit, contentDescription = "Edit summary", tint = Indigo600)
+                    }
+                }
+                Text(
+                    text = resume.summary.ifBlank { "Add a concise 2–3 sentence executive summary highlighting your impact." },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (resume.summary.isNotBlank()) Slate900 else Slate600
+                )
+            }
+
+            // Interactive Experience Section + Bullet Coach (#1 & #9)
+            ZapCard {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.WorkHistory, contentDescription = null, tint = Indigo600)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Experience (${resume.experience.size} Roles)", style = MaterialTheme.typography.titleMedium, color = Slate900)
+                        Text("Experience (${resume.experience.size})", style = MaterialTheme.typography.titleMedium, color = Slate900)
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    resume.experience.forEachIndexed { idx, exp ->
-                        if (idx > 0) HorizontalDivider(color = Slate200, modifier = Modifier.padding(vertical = 10.dp))
-                        Text(
-                            text = "${exp.role} — ${exp.company}",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = Slate900
-                        )
-                        Text(
-                            text = "${exp.startDate} – ${if (exp.current) "Present" else exp.endDate} • ${exp.location}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Indigo600,
-                            modifier = Modifier.padding(vertical = 2.dp)
-                        )
-                        exp.achievements.forEach { bullet ->
-                            Text("• $bullet", style = MaterialTheme.typography.bodySmall, color = Slate600)
-                        }
+                    TextButton(
+                        onClick = { editingExperience = true to null },
+                        modifier = Modifier.testTag("add_experience_button")
+                    ) {
+                        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Add Role")
                     }
                 }
 
-                ZapCard {
+                if (resume.experience.isEmpty()) {
+                    Text("No roles added yet. Upload a CV or tap Add Role.", style = MaterialTheme.typography.bodySmall, color = Slate600)
+                }
+
+                resume.experience.forEachIndexed { idx, exp ->
+                    if (idx > 0) HorizontalDivider(color = Slate200, modifier = Modifier.padding(vertical = 10.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("${exp.role} — ${exp.company}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = Slate900)
+                            Text(
+                                text = "${exp.startDate} – ${if (exp.current) "Present" else exp.endDate}${if (exp.location.isNotBlank()) " • ${exp.location}" else ""}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Indigo600
+                            )
+                        }
+                        Row {
+                            if (idx > 0) {
+                                IconButton(onClick = { onMoveExperience(idx, idx - 1) }) {
+                                    Icon(Icons.Outlined.ArrowUpward, contentDescription = "Move role up", tint = Slate600, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            if (idx < resume.experience.lastIndex) {
+                                IconButton(onClick = { onMoveExperience(idx, idx + 1) }) {
+                                    Icon(Icons.Outlined.ArrowDownward, contentDescription = "Move role down", tint = Slate600, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            IconButton(onClick = { editingExperience = true to exp }) {
+                                Icon(Icons.Outlined.Edit, contentDescription = "Edit role", tint = Indigo600, modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(onClick = { onDeleteExperience(exp.id) }) {
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete role", tint = Rose600, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    exp.achievements.forEachIndexed { bIdx, bullet ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Text("• $bullet", style = MaterialTheme.typography.bodySmall, color = Slate600, modifier = Modifier.weight(1f).padding(top = 6.dp))
+                            IconButton(
+                                onClick = { onOpenBulletCoach(exp.id, bIdx) },
+                                modifier = Modifier.testTag("strengthen_bullet_${exp.id}_$bIdx")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = "Strengthen bullet with Gemini",
+                                    tint = Indigo600,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Skills & Certifications CRUD
+            ZapCard {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Skills & Certifications", style = MaterialTheme.typography.titleMedium, color = Slate900)
-                    Spacer(modifier = Modifier.height(8.dp))
+                    IconButton(onClick = { showEditSkillsModal = true }, modifier = Modifier.testTag("edit_skills_button")) {
+                        Icon(Icons.Outlined.Edit, contentDescription = "Edit skills", tint = Indigo600)
+                    }
+                }
+                if (resume.skills.allSkills.isEmpty()) {
+                    Text("Tap edit to add technical skills, tools, soft skills, and certifications.", style = MaterialTheme.typography.bodySmall, color = Slate600)
+                } else {
                     SkillGroupRow("Technical", resume.skills.technical)
                     SkillGroupRow("Tools & Frameworks", resume.skills.toolsAndFrameworks)
                     SkillGroupRow("Soft Skills", resume.skills.soft)
                     SkillGroupRow("Certifications", resume.skills.certifications)
                 }
+            }
 
-                if (resume.education.isNotEmpty() || resume.projects.isNotEmpty()) {
-                    ZapCard {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.School, contentDescription = null, tint = Indigo600)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Education & Projects", style = MaterialTheme.typography.titleMedium, color = Slate900)
+            // Education & Projects CRUD
+            ZapCard {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.School, contentDescription = null, tint = Indigo600)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Education & Projects", style = MaterialTheme.typography.titleMedium, color = Slate900)
+                    }
+                    Row {
+                        TextButton(onClick = { editingEducation = true to null }) { Text("+ Edu") }
+                        TextButton(onClick = { editingProject = true to null }) { Text("+ Proj") }
+                    }
+                }
+                if (resume.education.isEmpty() && resume.projects.isEmpty()) {
+                    Text("Add degrees, certifications, or standout portfolio projects.", style = MaterialTheme.typography.bodySmall, color = Slate600)
+                }
+                resume.education.forEach { edu ->
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("${edu.degree} in ${edu.fieldOfStudy} — ${edu.institution}", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = Slate900)
+                            Text("${edu.startDate} – ${edu.endDate} ${if (edu.grade.isNotBlank()) "• ${edu.grade}" else ""}", style = MaterialTheme.typography.bodySmall, color = Slate600)
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        resume.education.forEach { edu ->
-                            Text(
-                                text = "${edu.degree} in ${edu.fieldOfStudy} — ${edu.institution}",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Slate900
-                            )
-                            Text(
-                                text = "${edu.startDate} – ${edu.endDate} ${if (edu.grade.isNotBlank()) "• ${edu.grade}" else ""}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Slate600
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                        }
-                        resume.projects.forEach { proj ->
-                            Text(proj.name, style = MaterialTheme.typography.titleSmall, color = Slate900)
-                            Text(proj.description, style = MaterialTheme.typography.bodySmall, color = Slate600)
-                            Spacer(modifier = Modifier.height(4.dp))
+                        Row {
+                            IconButton(onClick = { editingEducation = true to edu }) {
+                                Icon(Icons.Outlined.Edit, contentDescription = "Edit education", tint = Indigo600, modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(onClick = { onDeleteEducation(edu.id) }) {
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete education", tint = Rose600, modifier = Modifier.size(18.dp))
+                            }
                         }
                     }
                 }
+                resume.projects.forEach { proj ->
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(proj.name, style = MaterialTheme.typography.titleSmall, color = Slate900)
+                            Text(proj.description, style = MaterialTheme.typography.bodySmall, color = Slate600)
+                        }
+                        Row {
+                            IconButton(onClick = { editingProject = true to proj }) {
+                                Icon(Icons.Outlined.Edit, contentDescription = "Edit project", tint = Indigo600, modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(onClick = { onDeleteProject(proj.id) }) {
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete project", tint = Rose600, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            }
 
+            if (profileState.hasProfileData) {
                 OutlinedButton(
                     onClick = onClearProfile,
                     border = BorderStroke(1.dp, Rose600),
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("clear_profile_button")
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("clear_profile_button")
                 ) {
                     Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = Rose600)
                     Spacer(modifier = Modifier.width(8.dp))
@@ -476,6 +534,65 @@ fun ProfileScreen(
             }
         )
     }
+
+    if (showEditSkillsModal) {
+        EditSkillsDialog(
+            skills = profileState.resumeData.skills,
+            onDismiss = { showEditSkillsModal = false },
+            onSave = { updated ->
+                showEditSkillsModal = false
+                onUpdateSkills(updated)
+            }
+        )
+    }
+
+    if (editingExperience.first) {
+        EditExperienceDialog(
+            initial = editingExperience.second,
+            onDismiss = { editingExperience = false to null },
+            onSave = { item ->
+                editingExperience = false to null
+                onSaveExperience(item)
+            }
+        )
+    }
+
+    if (editingEducation.first) {
+        EditEducationDialog(
+            initial = editingEducation.second,
+            onDismiss = { editingEducation = false to null },
+            onSave = { item ->
+                editingEducation = false to null
+                onSaveEducation(item)
+            }
+        )
+    }
+
+    if (editingProject.first) {
+        EditProjectDialog(
+            initial = editingProject.second,
+            onDismiss = { editingProject = false to null },
+            onSave = { item ->
+                editingProject = false to null
+                onSaveProject(item)
+            }
+        )
+    }
+
+    if (profileState.bulletCoach.isOpen) {
+        val bc = profileState.bulletCoach
+        BulletCoachDialog(
+            roleTitle = bc.roleTitle,
+            company = bc.company,
+            originalBullet = bc.originalBullet,
+            isLoading = bc.isLoading,
+            result = bc.result,
+            errorMessage = bc.errorMessage,
+            onGenerate = onRunBulletCoach,
+            onApplyRewrite = onApplyBulletRewrite,
+            onDismiss = onDismissBulletCoach
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -485,27 +602,15 @@ private fun SkillGroupRow(title: String, items: List<String>) {
     Text(title, style = MaterialTheme.typography.labelMedium, color = Slate600, modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         items.forEach { skill ->
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = Indigo50,
-                border = BorderStroke(1.dp, Slate200)
-            ) {
-                Text(
-                    text = skill,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Indigo700,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                )
+            Surface(shape = RoundedCornerShape(8.dp), color = Indigo50, border = BorderStroke(1.dp, Slate200)) {
+                Text(skill, style = MaterialTheme.typography.labelMedium, color = Indigo700, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
             }
         }
     }
 }
 
 @Composable
-private fun PasteResumeDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit
-) {
+private fun PasteResumeDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -518,9 +623,7 @@ private fun PasteResumeDialog(
                 label = { Text("Full CV / Resume content") },
                 minLines = 6,
                 maxLines = 12,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("paste_resume_text_field")
+                modifier = Modifier.fillMaxWidth().testTag("paste_resume_text_field")
             )
         },
         confirmButton = {
@@ -528,27 +631,20 @@ private fun PasteResumeDialog(
                 onClick = { onConfirm(text) },
                 colors = ButtonDefaults.buttonColors(containerColor = Indigo600),
                 modifier = Modifier.testTag("confirm_paste_cv")
-            ) {
-                Text("Parse with AI")
-            }
+            ) { Text("Parse with Gemini") }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
 
 @Composable
-private fun EditContactDialog(
-    contact: ContactInfo,
-    onDismiss: () -> Unit,
-    onSave: (ContactInfo) -> Unit
-) {
+private fun EditContactDialog(contact: ContactInfo, onDismiss: () -> Unit, onSave: (ContactInfo) -> Unit) {
     var fullName by remember { mutableStateOf(contact.fullName) }
     var email by remember { mutableStateOf(contact.email) }
     var phone by remember { mutableStateOf(contact.phone) }
     var location by remember { mutableStateOf(contact.location) }
     var linkedin by remember { mutableStateOf(contact.linkedin) }
+    var github by remember { mutableStateOf(contact.github) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -561,21 +657,12 @@ private fun EditContactDialog(
                 OutlinedTextField(phone, { phone = it }, label = { Text("Phone") }, singleLine = true)
                 OutlinedTextField(location, { location = it }, label = { Text("City / Location") }, singleLine = true)
                 OutlinedTextField(linkedin, { linkedin = it }, label = { Text("LinkedIn") }, singleLine = true)
+                OutlinedTextField(github, { github = it }, label = { Text("GitHub / Portfolio") }, singleLine = true)
             }
         },
         confirmButton = {
             Button(
-                onClick = {
-                    onSave(
-                        contact.copy(
-                            fullName = fullName,
-                            email = email,
-                            phone = phone,
-                            location = location,
-                            linkedin = linkedin
-                        )
-                    )
-                },
+                onClick = { onSave(contact.copy(fullName = fullName, email = email, phone = phone, location = location, linkedin = linkedin, github = github)) },
                 colors = ButtonDefaults.buttonColors(containerColor = Indigo600)
             ) { Text("Save") }
         },
@@ -584,30 +671,17 @@ private fun EditContactDialog(
 }
 
 @Composable
-private fun EditSummaryDialog(
-    summary: String,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit
-) {
+private fun EditSummaryDialog(summary: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var text by remember { mutableStateOf(summary) }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = PureWhite,
         title = { Text("Edit Summary") },
         text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                minLines = 4,
-                maxLines = 8,
-                modifier = Modifier.fillMaxWidth()
-            )
+            OutlinedTextField(value = text, onValueChange = { text = it }, minLines = 4, maxLines = 8, modifier = Modifier.fillMaxWidth())
         },
         confirmButton = {
-            Button(
-                onClick = { onSave(text) },
-                colors = ButtonDefaults.buttonColors(containerColor = Indigo600)
-            ) { Text("Save") }
+            Button(onClick = { onSave(text) }, colors = ButtonDefaults.buttonColors(containerColor = Indigo600)) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )

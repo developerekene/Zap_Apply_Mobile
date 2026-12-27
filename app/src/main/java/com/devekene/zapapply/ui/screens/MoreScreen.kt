@@ -20,8 +20,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
+import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.TrackChanges
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,12 +46,16 @@ import com.devekene.zapapply.domain.model.UserSliceState
 import com.devekene.zapapply.ui.components.AppFooter
 import com.devekene.zapapply.ui.components.ZapCard
 import com.devekene.zapapply.ui.state.AppDestination
+import com.devekene.zapapply.ui.theme.Amber50
+import com.devekene.zapapply.ui.theme.Amber700
 import com.devekene.zapapply.ui.theme.Emerald100
 import com.devekene.zapapply.ui.theme.Emerald50
 import com.devekene.zapapply.ui.theme.Emerald700
 import com.devekene.zapapply.ui.theme.Indigo50
 import com.devekene.zapapply.ui.theme.Indigo600
 import com.devekene.zapapply.ui.theme.Indigo700
+import com.devekene.zapapply.ui.theme.Purple50
+import com.devekene.zapapply.ui.theme.Purple700
 import com.devekene.zapapply.ui.theme.PureWhite
 import com.devekene.zapapply.ui.theme.Slate200
 import com.devekene.zapapply.ui.theme.Slate50
@@ -60,6 +67,9 @@ fun MoreScreen(
     userSlice: UserSliceState,
     atsScore: Int,
     trackedCount: Int,
+    onOpenAiCoach: () -> Unit,
+    onOpenInterviewPrep: () -> Unit,
+    onOpenAnalytics: () -> Unit,
     onOpenAtsMatch: () -> Unit,
     onOpenTracker: () -> Unit,
     onOpenAccountDetails: () -> Unit,
@@ -81,18 +91,60 @@ fun MoreScreen(
         ) {
             ZapCard {
                 Text(
-                    text = "More Tools & Pipeline",
+                    text = "AI Career Tools & Pipeline",
                     style = MaterialTheme.typography.headlineSmall,
                     color = Slate900
                 )
                 Text(
-                    text = "Access ATS keyword optimization, your application tracker pipeline, and account preferences.",
+                    text = "Chat with Gemini Career Coach, rehearse interviews, audit ATS compliance, and track your job-hunt analytics.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Slate600,
                     modifier = Modifier.padding(top = 4.dp)
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
+
+                MoreDestinationButton(
+                    title = "Gemini Career Coach",
+                    subtitle = "Interactive AI chat for CV fixes, cover letters, jobs & negotiation",
+                    badgeText = "Live AI",
+                    badgeBg = Indigo50,
+                    badgeBorder = Slate200,
+                    badgeFg = Indigo700,
+                    icon = Icons.Rounded.AutoAwesome,
+                    testTag = "more_ai_coach_button",
+                    onClick = onOpenAiCoach
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                MoreDestinationButton(
+                    title = "Interview Prep & Mock Q&A",
+                    subtitle = "Role-specific STAR & technical questions with Gemini scoring",
+                    badgeText = "Mock AI",
+                    badgeBg = Purple50,
+                    badgeBorder = Slate200,
+                    badgeFg = Purple700,
+                    icon = Icons.Rounded.RecordVoiceOver,
+                    testTag = "more_interview_prep_button",
+                    onClick = onOpenInterviewPrep
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                MoreDestinationButton(
+                    title = "Analytics & Insights",
+                    subtitle = "Pipeline funnel, ATS correlation & recurring skill gap tracker",
+                    badgeText = "Insights",
+                    badgeBg = Amber50,
+                    badgeBorder = Slate200,
+                    badgeFg = Amber700,
+                    icon = Icons.Outlined.Analytics,
+                    testTag = "more_analytics_button",
+                    onClick = onOpenAnalytics
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
 
                 MoreDestinationButton(
                     title = "ATS Match",
@@ -109,8 +161,8 @@ fun MoreScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 MoreDestinationButton(
-                    title = "Tracker",
-                    subtitle = "Manage saved roles, interview stages, notes & offers",
+                    title = "Tracker & Document Vault",
+                    subtitle = "Saved roles, follow-up reminders, Gemini outreach & CV vault",
                     badgeText = "$trackedCount Saved",
                     badgeBg = Indigo50,
                     badgeBorder = Slate200,
@@ -209,10 +261,7 @@ private fun MoreDestinationButton(
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .let {
-                        it
-                    },
+                    .clip(RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Surface(

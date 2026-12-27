@@ -19,6 +19,18 @@ enum class ResumeDensity(val label: String) {
     COMPACT("Compact")
 }
 
+enum class CvTemplateStyle(val id: String, val label: String, val subtitle: String) {
+    EXECUTIVE("executive", "Executive", "Classic leadership serif header & structured rules"),
+    MODERN_TECH("modern_tech", "Modern Tech", "Bold indigo accents & high-scan skill chips"),
+    MINIMALIST("minimalist", "Minimalist", "Ultra-clean ATS typography with maximum white space");
+
+    companion object {
+        fun fromId(value: String?): CvTemplateStyle =
+            entries.firstOrNull { it.id.equals(value, ignoreCase = true) || it.name.equals(value, ignoreCase = true) }
+                ?: MODERN_TECH
+    }
+}
+
 data class StarCriterion(
     val id: String = "",
     val criterion: String = "",
@@ -66,6 +78,7 @@ data class TailoredPackage(
     val personalStatementHeader: String = "",
     val atsAudit: AtsAuditReport = AtsAuditReport(),
     val interviewQaPrep: List<String> = emptyList(),
+    val templateStyle: CvTemplateStyle = CvTemplateStyle.MODERN_TECH,
     val generatedAt: String = ""
 )
 

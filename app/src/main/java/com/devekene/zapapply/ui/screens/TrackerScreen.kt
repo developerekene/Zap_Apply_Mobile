@@ -21,12 +21,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.FolderCopy
+import androidx.compose.material.icons.outlined.MarkEmailRead
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.TrackChanges
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -52,8 +57,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.devekene.zapapply.domain.model.ApplicationStatus
+import com.devekene.zapapply.domain.model.OutreachType
 import com.devekene.zapapply.domain.model.TrackedApplication
 import com.devekene.zapapply.ui.components.AppFooter
+import com.devekene.zapapply.ui.components.ApplicationVaultDialog
+import com.devekene.zapapply.ui.components.OutreachGeneratorDialog
 import com.devekene.zapapply.ui.components.ZapCard
 import com.devekene.zapapply.ui.state.AppDestination
 import com.devekene.zapapply.ui.state.TrackerUiState
@@ -82,8 +90,16 @@ fun TrackerScreen(
     onStatusFilterSelected: (ApplicationStatus?) -> Unit,
     onStatusUpdated: (String, ApplicationStatus) -> Unit,
     onNotesUpdated: (String, String) -> Unit,
+    onScheduleFollowUp: (String, Int?) -> Unit,
     onDeleteApplication: (String) -> Unit,
     onReopenInTailor: (TrackedApplication) -> Unit,
+    onOpenOutreach: (TrackedApplication) -> Unit,
+    onGenerateOutreach: (OutreachType, String, String) -> Unit,
+    onDismissOutreach: () -> Unit,
+    onOpenVault: (TrackedApplication) -> Unit,
+    onDismissVault: () -> Unit,
+    onOpenInterviewPrep: (TrackedApplication) -> Unit,
+    onShowMessage: (String) -> Unit,
     onBackToMore: () -> Unit,
     onSelectDestination: (AppDestination) -> Unit,
     onOpenMembership: () -> Unit,
@@ -117,7 +133,7 @@ fun TrackerScreen(
             }
 
             ZapCard {
-                Text("Application Pipeline Tracker", style = MaterialTheme.typography.headlineSmall, color = Slate900)
+                Text("Application Pipeline & Vault", style = MaterialTheme.typography.headlineSmall, color = Slate900)
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     KpiMiniCard("Total", trackerState.totalCount.toString(), Indigo600, Modifier.weight(1f))
@@ -170,7 +186,7 @@ fun TrackerScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         Text("No tracked applications yet", style = MaterialTheme.typography.titleMedium, color = Slate900)
                         Text(
-                            text = "Generate a tailored package in Tailor Studio and tap \"Save to Application Tracker\" to monitor your pipeline.",
+                            text = "Generate a tailored package in Tailor Studio or bookmark a role in Jobs to monitor your pipeline, follow-ups, and document vault.",
                             style = MaterialTheme.typography.bodySmall,
                             color = Slate600,
                             modifier = Modifier.padding(top = 4.dp)
@@ -183,14 +199,38 @@ fun TrackerScreen(
                         app = app,
                         onStatusUpdated = { newStatus -> onStatusUpdated(app.id, newStatus) },
                         onNotesUpdated = { newNotes -> onNotesUpdated(app.id, newNotes) },
+                        onScheduleFollowUp = { days -> onScheduleFollowUp(app.id, days) },
                         onDelete = { onDeleteApplication(app.id) },
-                        onReopenInTailor = { onReopenInTailor(app) }
+                        onReopenInTailor = { onReopenInTailor(app) },
+                        onOpenOutreach = { onOpenOutreach(app) },
+                        onOpenVault = { onOpenVault(app) },
+                        onOpenInterviewPrep = { onOpenInterviewPrep(app) }
                     )
                 }
             }
 
             AppFooter(onSelectDestination = onSelectDestination, onOpenMembership = onOpenMembership)
         }
+    }
+
+    trackerState.outreachState.targetApp?.let { targetApp ->
+        OutreachGeneratorDialog(
+            app = targetApp,
+            isLoading = trackerState.outreachState.isLoading,
+            result = trackerState.outreachState.result,
+            errorMessage = trackerState.outreachState.errorMessage,
+            onGenerate = onGenerateOutreach,
+            onCopied = onShowMessage,
+            onDismiss = onDismissOutreach
+        )
+    }
+
+    trackerState.vaultPreviewApp?.let { vaultApp ->
+        ApplicationVaultDialog(
+            app = vaultApp,
+            onCopied = onShowMessage,
+            onDismiss = onDismissVault
+        )
     }
 }
 
@@ -215,8 +255,12 @@ private fun TrackedApplicationCard(
     app: TrackedApplication,
     onStatusUpdated: (ApplicationStatus) -> Unit,
     onNotesUpdated: (String) -> Unit,
+    onScheduleFollowUp: (Int?) -> Unit,
     onDelete: () -> Unit,
-    onReopenInTailor: () -> Unit
+    onReopenInTailor: () -> Unit,
+    onOpenOutreach: () -> Unit,
+    onOpenVault: () -> Unit,
+    onOpenInterviewPrep: () -> Unit
 ) {
     var expanded by remember(app.id) { mutableStateOf(false) }
     var notesDraft by remember(app.id, app.notes) { mutableStateOf(app.notes) }
@@ -241,12 +285,24 @@ private fun TrackedApplicationCard(
                 Text(app.jobTitle, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = Slate900)
                 Text("${app.companyName} • ${app.location}", style = MaterialTheme.typography.bodySmall, color = Slate600)
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Surface(shape = RoundedCornerShape(6.dp), color = statusBg) {
                         Text(app.status.label, style = MaterialTheme.typography.labelSmall, color = statusFg, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                     }
-                    Text("ATS ${app.atsScore}%", style = MaterialTheme.typography.labelSmall, color = Emerald700)
-                    Text(app.appliedDate, style = MaterialTheme.typography.labelSmall, color = Slate600)
+                    Surface(shape = RoundedCornerShape(6.dp), color = Emerald50) {
+                        Text("ATS ${app.atsScore}%", style = MaterialTheme.typography.labelSmall, color = Emerald700, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
+                    }
+                    if (app.hasVaultDocuments) {
+                        Surface(shape = RoundedCornerShape(6.dp), color = Indigo50) {
+                            Text("Vaulted", style = MaterialTheme.typography.labelSmall, color = Indigo700, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
+                        }
+                    }
+                    if (app.followUpDate.isNotBlank()) {
+                        Surface(shape = RoundedCornerShape(6.dp), color = Amber50) {
+                            Text("Follow-up ${app.followUpDate}", style = MaterialTheme.typography.labelSmall, color = Amber700, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
+                        }
+                    }
+                    Text(app.appliedDate, style = MaterialTheme.typography.labelSmall, color = Slate600, modifier = Modifier.padding(top = 4.dp))
                 }
             }
             Icon(
@@ -270,6 +326,89 @@ private fun TrackedApplicationCard(
                     }
                 }
 
+                // Upgrade #7: Follow-Up Reminder Quick Scheduler
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Alarm, contentDescription = null, tint = Indigo600, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (app.followUpDate.isNotBlank()) "Follow-Up Reminder: ${app.followUpDate}" else "Schedule Follow-Up Reminder",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Slate900
+                        )
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        AssistChip(
+                            onClick = { onScheduleFollowUp(3) },
+                            label = { Text("+3 days") },
+                            modifier = Modifier.testTag("followup_3d_${app.id}")
+                        )
+                        AssistChip(
+                            onClick = { onScheduleFollowUp(5) },
+                            label = { Text("+5 days") },
+                            modifier = Modifier.testTag("followup_5d_${app.id}")
+                        )
+                        AssistChip(
+                            onClick = { onScheduleFollowUp(7) },
+                            label = { Text("+7 days") },
+                            modifier = Modifier.testTag("followup_7d_${app.id}")
+                        )
+                        if (app.followUpDate.isNotBlank()) {
+                            AssistChip(
+                                onClick = { onScheduleFollowUp(null) },
+                                label = { Text("Clear", color = Rose600) },
+                                modifier = Modifier.testTag("followup_clear_${app.id}")
+                            )
+                        }
+                    }
+                }
+
+                // Upgrades #6, #7, #8: Interview Prep, Gemini Outreach & Document Vault Actions
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (app.hasVaultDocuments) {
+                        OutlinedButton(
+                            onClick = onOpenVault,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.height(48.dp).testTag("open_vault_${app.id}")
+                        ) {
+                            Icon(Icons.Outlined.FolderCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Document Vault")
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onOpenOutreach,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.height(48.dp).testTag("open_outreach_${app.id}")
+                    ) {
+                        Icon(Icons.Outlined.MarkEmailRead, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Gemini Outreach")
+                    }
+                    if (app.status == ApplicationStatus.INTERVIEW_SCHEDULED) {
+                        Button(
+                            onClick = onOpenInterviewPrep,
+                            colors = ButtonDefaults.buttonColors(containerColor = Purple700),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.height(48.dp).testTag("open_interview_prep_${app.id}")
+                        ) {
+                            Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Prep Interview")
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = onOpenInterviewPrep,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.height(48.dp).testTag("open_interview_prep_${app.id}")
+                        ) {
+                            Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Interview Prep")
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = notesDraft,
                     onValueChange = { notesDraft = it },
@@ -279,11 +418,11 @@ private fun TrackedApplicationCard(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(
                         onClick = { onNotesUpdated(notesDraft) },
                         shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f).height(46.dp)
+                        modifier = Modifier.weight(1f).height(48.dp)
                     ) {
                         Text("Save Notes")
                     }
@@ -291,7 +430,7 @@ private fun TrackedApplicationCard(
                         onClick = onReopenInTailor,
                         colors = ButtonDefaults.buttonColors(containerColor = Indigo600),
                         shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f).height(46.dp)
+                        modifier = Modifier.weight(1f).height(48.dp)
                     ) {
                         Icon(Icons.Outlined.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))

@@ -11,6 +11,7 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.core.content.FileProvider
+import com.devekene.zapapply.domain.model.CvTemplateStyle
 import com.devekene.zapapply.domain.model.ResumeData
 import com.devekene.zapapply.domain.model.ResumeDensity
 import com.devekene.zapapply.domain.model.StarCriterion
@@ -29,7 +30,8 @@ object NativePdfExporter {
         context: Context,
         resume: ResumeData,
         jobTitle: String,
-        density: ResumeDensity
+        density: ResumeDensity,
+        templateStyle: CvTemplateStyle = CvTemplateStyle.MODERN_TECH
     ): Result<Uri> {
         val blocks = buildList {
             add(PdfBlock.Heading(resume.contact.fullName.ifBlank { "Candidate Resume" }))
@@ -37,7 +39,8 @@ object NativePdfExporter {
                 resume.contact.email,
                 resume.contact.phone,
                 resume.contact.location,
-                resume.contact.linkedin
+                resume.contact.linkedin,
+                resume.contact.github
             ).filter { it.isNotBlank() }.joinToString("  |  ")
             if (contactLine.isNotBlank()) add(PdfBlock.Subtle(contactLine))
             if (jobTitle.isNotBlank()) add(PdfBlock.Accent("Target Role: $jobTitle"))
@@ -54,29 +57,40 @@ object NativePdfExporter {
             }
 
             if (resume.experience.isNotEmpty()) {
-                add(PdfBlock.SectionTitle("EXPERIENCE"))
+                add(PdfBlock.SectionTitle("PROFESSIONAL EXPERIENCE"))
                 resume.experience.forEach { exp ->
                     val dates = "${exp.startDate} – ${if (exp.current) "Present" else exp.endDate}"
-                    add(PdfBlock.RoleHeader("${exp.role} — ${exp.company}", "$dates | ${exp.location}"))
+                    val meta = listOf(dates, exp.location).filter { it.isNotBlank() }.joinToString(" | ")
+                    add(PdfBlock.RoleHeader("${exp.role} — ${exp.company}", meta))
                     exp.achievements.forEach { bullet ->
                         add(PdfBlock.Bullet(bullet))
                     }
                 }
             }
 
+            if (resume.projects.isNotEmpty()) {
+                add(PdfBlock.SectionTitle("SELECTED PROJECTS"))
+                resume.projects.forEach { proj ->
+                    val tech = if (proj.technologies.isNotEmpty()) " (${proj.technologies.joinToString(", ")})" else ""
+                    add(PdfBlock.Body("${proj.name}$tech — ${proj.description}"))
+                }
+            }
+
             if (resume.education.isNotEmpty()) {
                 add(PdfBlock.SectionTitle("EDUCATION"))
                 resume.education.forEach { edu ->
-                    add(PdfBlock.Body("${edu.degree} in ${edu.fieldOfStudy} — ${edu.institution} (${edu.endDate})"))
+                    val gradeStr = if (edu.grade.isNotBlank()) " • ${edu.grade}" else ""
+                    add(PdfBlock.Body("${edu.degree} in ${edu.fieldOfStudy} — ${edu.institution} (${edu.endDate})$gradeStr"))
                 }
             }
         }
 
         return renderPdf(
             context = context,
-            fileName = "ZapApply_Resume_${sanitizeFileName(jobTitle)}.pdf",
+            fileName = "ZapApply_${templateStyle.id}_${sanitizeFileName(jobTitle)}.pdf",
             blocks = blocks,
             compact = density == ResumeDensity.COMPACT,
+            templateStyle = templateStyle,
             maxPages = 2
         )
     }
@@ -86,7 +100,8 @@ object NativePdfExporter {
         title: String,
         headerBlock: String,
         bodyText: String,
-        fileNamePrefix: String
+        fileNamePrefix: String,
+        templateStyle: CvTemplateStyle = CvTemplateStyle.MODERN_TECH
     ): Result<Uri> {
         val blocks = buildList {
             if (headerBlock.isNotBlank()) {
@@ -105,6 +120,7 @@ object NativePdfExporter {
             fileName = "${fileNamePrefix}_${sanitizeFileName(title)}.pdf",
             blocks = blocks,
             compact = false,
+            templateStyle = templateStyle,
             maxPages = 2
         )
     }
@@ -134,6 +150,7 @@ object NativePdfExporter {
             fileName = "ZapApply_STAR_${sanitizeFileName(jobTitle)}.pdf",
             blocks = blocks,
             compact = false,
+            templateStyle = CvTemplateStyle.MODERN_TECH,
             maxPages = 3
         )
     }
@@ -143,6 +160,7 @@ object NativePdfExporter {
         fileName: String,
         blocks: List<PdfBlock>,
         compact: Boolean,
+        templateStyle: CvTemplateStyle,
         maxPages: Int
     ): Result<Uri> {
         return try {
@@ -151,45 +169,67 @@ object NativePdfExporter {
             val bodySize = if (compact) 9.5f else 10.5f
             val spacingMult = if (compact) 1.15f else 1.3f
 
+            val baseFamily = when (templateStyle) {
+                CvTemplateStyle.EXECUTIVE -> Typeface.SERIF
+                CvTemplateStyle.MODERN_TECH -> Typeface.SANS_SERIF
+                CvTemplateStyle.MINIMALIST -> Typeface.SANS_SERIF
+            }
+            val accentColor = when (templateStyle) {
+                CvTemplateStyle.EXECUTIVE -> Color.parseColor("#1E293B")
+                CvTemplateStyle.MODERN_TECH -> Color.parseColor("#4F46E5")
+                CvTemplateStyle.MINIMALIST -> Color.parseColor("#0F766E")
+            }
+            val dividerColor = when (templateStyle) {
+                CvTemplateStyle.EXECUTIVE -> Color.parseColor("#334155")
+                CvTemplateStyle.MODERN_TECH -> Color.parseColor("#C7D2FE")
+                CvTemplateStyle.MINIMALIST -> Color.parseColor("#E2E8F0")
+            }
+
             val headingPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#0F172A")
-                textSize = 18f
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textSize = if (templateStyle == CvTemplateStyle.EXECUTIVE) 20f else 18f
+                typeface = Typeface.create(baseFamily, Typeface.BOLD)
             }
             val subtlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#475569")
                 textSize = 9.5f
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+                typeface = Typeface.create(baseFamily, Typeface.NORMAL)
             }
             val accentPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#4F46E5")
+                color = accentColor
                 textSize = 11f
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                typeface = Typeface.create(baseFamily, Typeface.BOLD)
             }
             val sectionPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#1E293B")
+                color = accentColor
                 textSize = 11f
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                typeface = Typeface.create(baseFamily, Typeface.BOLD)
             }
             val rolePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#0F172A")
                 textSize = if (compact) 10f else 11f
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                typeface = Typeface.create(baseFamily, Typeface.BOLD)
             }
             val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#1E293B")
                 textSize = bodySize
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+                typeface = Typeface.create(baseFamily, Typeface.NORMAL)
             }
             val dividerPaint = Paint().apply {
-                color = Color.parseColor("#CBD5E1")
-                strokeWidth = 1f
+                color = dividerColor
+                strokeWidth = if (templateStyle == CvTemplateStyle.EXECUTIVE) 1.5f else 1f
+            }
+            val topBarPaint = Paint().apply {
+                color = accentColor
             }
 
             var pageNumber = 1
             var pageInfo = PdfDocument.PageInfo.Builder(A4_WIDTH, A4_HEIGHT, pageNumber).create()
             var page = document.startPage(pageInfo)
             var canvas = page.canvas
+            if (templateStyle == CvTemplateStyle.MODERN_TECH) {
+                canvas.drawRect(0f, 0f, A4_WIDTH.toFloat(), 10f, topBarPaint)
+            }
             var y = MARGIN_TOP
 
             fun ensureSpace(neededHeight: Float): Boolean {
@@ -237,7 +277,7 @@ object NativePdfExporter {
                     is PdfBlock.RoleHeader -> {
                         y += if (compact) 2f else 5f
                         drawWrappedText(block.title, rolePaint, 1f)
-                        drawWrappedText(block.meta, subtlePaint, 3f)
+                        if (block.meta.isNotBlank()) drawWrappedText(block.meta, subtlePaint, 3f)
                     }
                     is PdfBlock.Body -> drawWrappedText(block.text, bodyPaint, if (compact) 4f else 6f)
                     is PdfBlock.Bullet -> drawWrappedText("•  ${block.text}", bodyPaint, if (compact) 2f else 3f)

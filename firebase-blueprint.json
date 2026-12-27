@@ -2,47 +2,25 @@
   "entities": {
     "ZapApplyUser": {
       "title": "ZapApplyUser",
-      "description": "Authenticated Zap Apply user document containing personal details, user metadata, CV attachment info, Master Profile, ATS match audit, and Application Tracker pipeline.",
+      "description": "Per-user Zap Apply career profile, CV vault, ATS match audit, tracked applications with versioned tailored document vault, and saved job alerts.",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "description": "Authenticated Firebase Auth UID owning this document"
-        },
-        "personalDetails": {
-          "type": "object",
-          "description": "User personal & contact details (firstName, lastName, email, phone, location, address, postCode, country, linkedin, github, portfolio)"
-        },
-        "userInformation": {
-          "type": "object",
-          "description": "Account metadata (registrationDate, membershipTier, provider, avatarUrl, tailorsUsedThisMonth)"
-        },
-        "cvInformation": {
-          "type": "object",
-          "description": "Uploaded CV attachment metadata and raw extracted CV text (fileName, uploadDate, fileSize, mimeType, rawCvText)"
-        },
-        "profileInformation": {
-          "type": "object",
-          "description": "Structured Master Candidate Profile (summary, strengths, experience, skills, education, projects, verifiedExperienceLabel, verifiedExperienceMonths)"
-        },
-        "atsMatchInformation": {
-          "type": "object",
-          "description": "ATS match scores, density, matched/missing keywords, compliance checklist, and recommendations"
-        },
+        "userId": { "type": "string" },
+        "personalDetails": { "type": "object" },
+        "userInformation": { "type": "object" },
+        "cvInformation": { "type": ["object", "null"] },
+        "profileInformation": { "type": "object" },
+        "atsMatchInformation": { "type": "object" },
         "trackerInformation": {
           "type": "array",
-          "description": "Bounded list of tracked job applications and tailored output summaries"
+          "description": "Tracked applications including follow-up reminders and saved tailored CV/Cover Letter/STAR document vault snapshots."
         },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation"
+        "savedJobAlerts": {
+          "type": "array",
+          "description": "Saved job search alert subscriptions (max 20)."
         },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp set via FieldValue.serverTimestamp() on every write"
-        }
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "userId",
@@ -58,10 +36,8 @@
   },
   "firestore": {
     "/zapApply/{userId}": {
-      "schema": {
-        "$ref": "#/entities/ZapApplyUser"
-      },
-      "description": "Per-user Zap Apply document keyed by authenticated userId containing all personal, account, CV, profile, ATS match, and tracker information."
+      "schema": { "$ref": "#/entities/ZapApplyUser" },
+      "description": "Private career workspace document owned strictly by the Google-authenticated Firebase user."
     }
   }
 }

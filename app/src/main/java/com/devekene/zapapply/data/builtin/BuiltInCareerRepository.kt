@@ -19,13 +19,13 @@ import com.devekene.zapapply.domain.model.VerifiedExperience
 class BuiltInCareerRepository(
     appContext: Context? = null,
     private val jobsFetcher: LiveInternetJobsFetcher = LiveInternetJobsFetcher(appContext)
-) : AiRepository {
+) {
 
-    override suspend fun parseResume(
+    suspend fun parseResume(
         rawText: String,
         fileName: String?,
         mimeType: String?,
-        imageBitmap: Bitmap?
+        imageBitmap: Bitmap? = null
     ): Result<ResumeData> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
         runCatching {
             BuiltInCvParser.parse(
@@ -36,7 +36,7 @@ class BuiltInCareerRepository(
         }
     }
 
-    override suspend fun tailorApplication(
+    suspend fun tailorApplication(
         request: TailorRequest,
         resume: ResumeData,
         verifiedExperience: VerifiedExperience,
@@ -52,7 +52,7 @@ class BuiltInCareerRepository(
         )
     }
 
-    override suspend fun regenerateCoverLetter(
+    suspend fun regenerateCoverLetter(
         request: TailorRequest,
         resume: ResumeData,
         verifiedExperience: VerifiedExperience,
@@ -66,7 +66,7 @@ class BuiltInCareerRepository(
         )
     }
 
-    override suspend fun searchMatchingJobs(
+    suspend fun searchMatchingJobs(
         roleQuery: String,
         locationQuery: String,
         resume: ResumeData?,

@@ -1,13 +1,21 @@
 package com.devekene.zapapply.data.ai
 
 import android.graphics.Bitmap
+import com.devekene.zapapply.domain.model.AtsAuditReport
+import com.devekene.zapapply.domain.model.BulletImprovementResult
+import com.devekene.zapapply.domain.model.CoachChatMessage
 import com.devekene.zapapply.domain.model.CoverLetterTone
+import com.devekene.zapapply.domain.model.InterviewPrepQuestion
 import com.devekene.zapapply.domain.model.JobSearchResult
 import com.devekene.zapapply.domain.model.MembershipTier
+import com.devekene.zapapply.domain.model.MockAnswerFeedback
+import com.devekene.zapapply.domain.model.OutreachMessageResult
+import com.devekene.zapapply.domain.model.OutreachType
 import com.devekene.zapapply.domain.model.ResumeData
 import com.devekene.zapapply.domain.model.TailorRequest
 import com.devekene.zapapply.domain.model.TailorStage
 import com.devekene.zapapply.domain.model.TailoredPackage
+import com.devekene.zapapply.domain.model.TrackedApplication
 import com.devekene.zapapply.domain.model.VerifiedExperience
 
 interface AiRepository {
@@ -39,4 +47,47 @@ interface AiRepository {
         resume: ResumeData?,
         verifiedExperience: VerifiedExperience
     ): Result<JobSearchResult>
+
+    suspend fun sendCoachMessageStream(
+        userMessage: String,
+        history: List<CoachChatMessage>,
+        resume: ResumeData,
+        verifiedExperience: VerifiedExperience,
+        atsAudit: AtsAuditReport,
+        currentJobInput: String,
+        trackedApplications: List<TrackedApplication>,
+        onDelta: (String) -> Unit
+    ): Result<String>
+
+    suspend fun strengthenBullet(
+        roleTitle: String,
+        company: String,
+        originalBullet: String,
+        metricContext: String
+    ): Result<BulletImprovementResult>
+
+    suspend fun generateInterviewPrep(
+        jobTitle: String,
+        companyName: String,
+        jobDescription: String,
+        resume: ResumeData,
+        verifiedExperience: VerifiedExperience
+    ): Result<List<InterviewPrepQuestion>>
+
+    suspend fun evaluateMockAnswer(
+        question: String,
+        jobTitle: String,
+        userAnswer: String,
+        resume: ResumeData
+    ): Result<MockAnswerFeedback>
+
+    suspend fun generateOutreachMessage(
+        type: OutreachType,
+        jobTitle: String,
+        companyName: String,
+        recipientName: String,
+        resume: ResumeData,
+        verifiedExperience: VerifiedExperience,
+        extraContext: String
+    ): Result<OutreachMessageResult>
 }

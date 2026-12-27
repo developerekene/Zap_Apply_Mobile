@@ -26,5 +26,18 @@ data class TrackedApplication(
     val appliedDate: String = "",
     val jobDescription: String = "",
     val jobUrl: String = "",
+    val followUpDate: String = "",
+    val followUpNote: String = "",
+    val templateStyle: CvTemplateStyle = CvTemplateStyle.MODERN_TECH,
+    val savedTailoredCvText: String = "",
+    val savedCoverLetterText: String = "",
+    val savedStarText: String = "",
+    val missingKeywordsSnapshot: List<String> = emptyList(),
     val tailoredPackage: TailoredPackage? = null
-)
+) {
+    val hasVaultDocuments: Boolean
+        get() = savedTailoredCvText.isNotBlank() ||
+            savedCoverLetterText.isNotBlank() ||
+            savedStarText.isNotBlank() ||
+            tailoredPackage != null
+}
