@@ -1,5 +1,7 @@
 package com.devekene.zapapply.domain.util
 
+import android.app.Activity
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -163,8 +165,8 @@ object NativePdfExporter {
         templateStyle: CvTemplateStyle,
         maxPages: Int
     ): Result<Uri> {
+        val document = PdfDocument()
         return try {
-            val document = PdfDocument()
             val contentWidth = (A4_WIDTH - MARGIN_X * 2).toInt()
             val bodySize = if (compact) 9.5f else 10.5f
             val spacingMult = if (compact) 1.15f else 1.3f
@@ -289,7 +291,6 @@ object NativePdfExporter {
             val dir = File(context.cacheDir, "pdfs").apply { mkdirs() }
             val outFile = File(dir, fileName)
             FileOutputStream(outFile).use { document.writeTo(it) }
-            document.close()
 
             val uri = FileProvider.getUriForFile(
                 context,
@@ -299,10 +300,12 @@ object NativePdfExporter {
             Result.success(uri)
         } catch (e: Exception) {
             Result.failure(e)
+        } finally {
+            runCatching { document.close() }
         }
     }
 
-    fun launchPdfViewerOrShare(context: Context, uri: Uri) {
+    fun launchPdfViewerOrShare(context: Context, uri: Uri): Boolean {
         val viewIntent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/pdf")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -310,12 +313,20 @@ object NativePdfExporter {
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = "application/pdf"
             putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri("Tailored PDF", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        val chooser = Intent.createChooser(viewIntent, "Open or Share A4 Vector PDF").apply {
-            putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(shareIntent))
+        val chooser = Intent.createChooser(shareIntent, "Open or Share A4 Vector PDF").apply {
+            putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(viewIntent))
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (context !is Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
         }
-        context.startActivity(chooser)
+        return runCatching {
+            context.startActivity(chooser)
+            true
+        }.getOrDefault(false)
     }
 
     private fun sanitizeFileName(raw: String): String =

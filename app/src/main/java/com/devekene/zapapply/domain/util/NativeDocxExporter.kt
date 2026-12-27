@@ -1,5 +1,7 @@
 package com.devekene.zapapply.domain.util
 
+import android.app.Activity
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -103,10 +105,11 @@ object NativeDocxExporter {
         )
     }
 
-    fun launchDocxShare(context: Context, uri: Uri) {
+    fun launchDocxShare(context: Context, uri: Uri): Boolean {
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = DOCX_MIME
             putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri("Tailored Word Document", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val viewIntent = Intent(Intent.ACTION_VIEW).apply {
@@ -115,8 +118,15 @@ object NativeDocxExporter {
         }
         val chooser = Intent.createChooser(shareIntent, "Share or Open Word DOCX").apply {
             putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(viewIntent))
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (context !is Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
         }
-        context.startActivity(chooser)
+        return runCatching {
+            context.startActivity(chooser)
+            true
+        }.getOrDefault(false)
     }
 
     private fun writeDocx(context: Context, fileName: String, bodyXml: String): Result<Uri> {

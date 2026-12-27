@@ -43,6 +43,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -52,6 +53,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.devekene.zapapply.domain.model.CoverLetterTone
 import com.devekene.zapapply.domain.model.CvTemplateStyle
 import com.devekene.zapapply.domain.model.ResumeDensity
@@ -103,6 +107,7 @@ fun TailorScreen(
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
 
     Column(
         modifier = modifier
@@ -264,33 +269,43 @@ fun TailorScreen(
                                 onNotifyAction("Tailored CV Copied", "Copied tailored CV for ${pkg.jobTitle} to clipboard.", ZapNotificationCategory.TAILOR)
                             },
                             onExportPdf = {
-                                NativePdfExporter.exportTailoredResumePdf(
-                                    context = context,
-                                    resume = pkg.tailoredResume,
-                                    jobTitle = pkg.jobTitle,
-                                    density = tailorState.resumeDensity,
-                                    templateStyle = tailorState.selectedTemplate
-                                ).fold(
-                                    onSuccess = { uri ->
-                                        onNotifyAction("CV Downloaded as PDF", "Saved ${tailorState.selectedTemplate.label} A4 PDF resume for ${pkg.jobTitle}.", ZapNotificationCategory.DOWNLOAD)
-                                        NativePdfExporter.launchPdfViewerOrShare(context, uri)
-                                    },
-                                    onFailure = { err -> onShowMessage(err.localizedMessage ?: "PDF export failed.") }
-                                )
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        NativePdfExporter.exportTailoredResumePdf(
+                                            context = context,
+                                            resume = pkg.tailoredResume,
+                                            jobTitle = pkg.jobTitle,
+                                            density = tailorState.resumeDensity,
+                                            templateStyle = tailorState.selectedTemplate
+                                        )
+                                    }
+                                    result.fold(
+                                        onSuccess = { uri ->
+                                            onNotifyAction("CV Downloaded as PDF", "Saved ${tailorState.selectedTemplate.label} A4 PDF resume for ${pkg.jobTitle}.", ZapNotificationCategory.DOWNLOAD)
+                                            NativePdfExporter.launchPdfViewerOrShare(context, uri)
+                                        },
+                                        onFailure = { err -> onShowMessage(err.localizedMessage ?: "PDF export failed.") }
+                                    )
+                                }
                             },
                             onExportDocx = {
-                                NativeDocxExporter.exportTailoredResumeDocx(
-                                    context = context,
-                                    resume = pkg.tailoredResume,
-                                    jobTitle = pkg.jobTitle,
-                                    templateStyle = tailorState.selectedTemplate
-                                ).fold(
-                                    onSuccess = { uri ->
-                                        onNotifyAction("CV Exported as DOCX", "Saved Word DOCX resume (${tailorState.selectedTemplate.label}) for ${pkg.jobTitle}.", ZapNotificationCategory.DOWNLOAD)
-                                        NativeDocxExporter.launchDocxShare(context, uri)
-                                    },
-                                    onFailure = { err -> onShowMessage(err.localizedMessage ?: "DOCX export failed.") }
-                                )
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        NativeDocxExporter.exportTailoredResumeDocx(
+                                            context = context,
+                                            resume = pkg.tailoredResume,
+                                            jobTitle = pkg.jobTitle,
+                                            templateStyle = tailorState.selectedTemplate
+                                        )
+                                    }
+                                    result.fold(
+                                        onSuccess = { uri ->
+                                            onNotifyAction("CV Exported as DOCX", "Saved Word DOCX resume (${tailorState.selectedTemplate.label}) for ${pkg.jobTitle}.", ZapNotificationCategory.DOWNLOAD)
+                                            NativeDocxExporter.launchDocxShare(context, uri)
+                                        },
+                                        onFailure = { err -> onShowMessage(err.localizedMessage ?: "DOCX export failed.") }
+                                    )
+                                }
                             }
                         )
 
@@ -304,33 +319,43 @@ fun TailorScreen(
                                 onNotifyAction("Cover Letter Copied", "Copied tailored cover letter for ${pkg.jobTitle}.", ZapNotificationCategory.TAILOR)
                             },
                             onExportPdf = {
-                                NativePdfExporter.exportTextDocumentPdf(
-                                    context = context,
-                                    title = "Cover Letter — ${pkg.jobTitle}",
-                                    headerBlock = pkg.tailoredResume.contact.formattedHeaderBlock(),
-                                    bodyText = tailorState.editableCoverLetter,
-                                    fileNamePrefix = "ZapApply_CoverLetter",
-                                    templateStyle = tailorState.selectedTemplate
-                                ).fold(
-                                    onSuccess = { uri ->
-                                        onNotifyAction("Cover Letter PDF Ready", "Saved cover letter PDF for ${pkg.jobTitle}.", ZapNotificationCategory.DOWNLOAD)
-                                        NativePdfExporter.launchPdfViewerOrShare(context, uri)
-                                    },
-                                    onFailure = { err -> onShowMessage(err.localizedMessage ?: "PDF export failed.") }
-                                )
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        NativePdfExporter.exportTextDocumentPdf(
+                                            context = context,
+                                            title = "Cover Letter — ${pkg.jobTitle}",
+                                            headerBlock = pkg.tailoredResume.contact.formattedHeaderBlock(),
+                                            bodyText = tailorState.editableCoverLetter,
+                                            fileNamePrefix = "ZapApply_CoverLetter",
+                                            templateStyle = tailorState.selectedTemplate
+                                        )
+                                    }
+                                    result.fold(
+                                        onSuccess = { uri ->
+                                            onNotifyAction("Cover Letter PDF Ready", "Saved cover letter PDF for ${pkg.jobTitle}.", ZapNotificationCategory.DOWNLOAD)
+                                            NativePdfExporter.launchPdfViewerOrShare(context, uri)
+                                        },
+                                        onFailure = { err -> onShowMessage(err.localizedMessage ?: "PDF export failed.") }
+                                    )
+                                }
                             },
                             onExportDocx = {
-                                NativeDocxExporter.exportCoverLetterDocx(
-                                    context = context,
-                                    title = "Cover Letter — ${pkg.jobTitle}",
-                                    bodyText = tailorState.editableCoverLetter
-                                ).fold(
-                                    onSuccess = { uri ->
-                                        onNotifyAction("Cover Letter DOCX Ready", "Saved Word DOCX cover letter for ${pkg.jobTitle}.", ZapNotificationCategory.DOWNLOAD)
-                                        NativeDocxExporter.launchDocxShare(context, uri)
-                                    },
-                                    onFailure = { err -> onShowMessage(err.localizedMessage ?: "DOCX export failed.") }
-                                )
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        NativeDocxExporter.exportCoverLetterDocx(
+                                            context = context,
+                                            title = "Cover Letter — ${pkg.jobTitle}",
+                                            bodyText = tailorState.editableCoverLetter
+                                        )
+                                    }
+                                    result.fold(
+                                        onSuccess = { uri ->
+                                            onNotifyAction("Cover Letter DOCX Ready", "Saved Word DOCX cover letter for ${pkg.jobTitle}.", ZapNotificationCategory.DOWNLOAD)
+                                            NativeDocxExporter.launchDocxShare(context, uri)
+                                        },
+                                        onFailure = { err -> onShowMessage(err.localizedMessage ?: "DOCX export failed.") }
+                                    )
+                                }
                             }
                         )
 
@@ -349,18 +374,23 @@ fun TailorScreen(
                                 onNotifyAction("STAR Statement Copied", "Copied STAR statements for ${pkg.jobTitle}.", ZapNotificationCategory.TAILOR)
                             },
                             onExportPdf = {
-                                NativePdfExporter.exportStarStatementPdf(
-                                    context = context,
-                                    headerBlock = pkg.personalStatementHeader,
-                                    jobTitle = pkg.jobTitle,
-                                    criteria = pkg.starStatements
-                                ).fold(
-                                    onSuccess = { uri ->
-                                        onNotifyAction("STAR Statement PDF Ready", "Saved A4 PDF STAR statement for ${pkg.jobTitle}.", ZapNotificationCategory.DOWNLOAD)
-                                        NativePdfExporter.launchPdfViewerOrShare(context, uri)
-                                    },
-                                    onFailure = { err -> onShowMessage(err.localizedMessage ?: "PDF export failed.") }
-                                )
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        NativePdfExporter.exportStarStatementPdf(
+                                            context = context,
+                                            headerBlock = pkg.personalStatementHeader,
+                                            jobTitle = pkg.jobTitle,
+                                            criteria = pkg.starStatements
+                                        )
+                                    }
+                                    result.fold(
+                                        onSuccess = { uri ->
+                                            onNotifyAction("STAR Statement PDF Ready", "Saved A4 PDF STAR statement for ${pkg.jobTitle}.", ZapNotificationCategory.DOWNLOAD)
+                                            NativePdfExporter.launchPdfViewerOrShare(context, uri)
+                                        },
+                                        onFailure = { err -> onShowMessage(err.localizedMessage ?: "PDF export failed.") }
+                                    )
+                                }
                             }
                         )
 

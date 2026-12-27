@@ -3,6 +3,9 @@ package com.devekene.zapapply.domain.util
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.provider.OpenableColumns
 import org.xmlpull.v1.XmlPullParser
@@ -39,7 +42,24 @@ object DocumentTextExtractor {
                 }
             }
 
-            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+            val maxBytes = 15 * 1024 * 1024
+            val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(16_384)
+                var total = 0
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    total += read
+                    if (total > maxBytes) {
+                        return Result.failure(
+                            IllegalArgumentException("CV file exceeds 15 MB limit. Please upload a smaller PDF, DOCX, TXT, or image.")
+                        )
+                    }
+                    out.write(buf, 0, read)
+                }
+                out.toByteArray()
+            } ?: ByteArray(0)
             if (fileSizeBytes <= 0L) fileSizeBytes = bytes.size.toLong()
 
             val lowerName = fileName.lowercase(Locale.US)
@@ -52,7 +72,12 @@ object DocumentTextExtractor {
                     bytes.toString(Charsets.UTF_8)
                 }
                 lowerName.endsWith(".pdf") || mimeType.contains("pdf") -> {
-                    extractPdfText(bytes)
+                    val extracted = extractPdfText(bytes)
+                    if (extracted.count { it.isLetter() } < 40) {
+                        // Scanned/image-only PDF (e.g., Canva/Figma): render first page for Gemini Vision parsing
+                        bitmap = renderPdfFirstPageBitmap(context, uri)
+                    }
+                    extracted
                 }
                 mimeType.startsWith("image/") ||
                     lowerName.endsWith(".png") ||
@@ -83,6 +108,26 @@ object DocumentTextExtractor {
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    private fun renderPdfFirstPageBitmap(context: Context, uri: Uri): Bitmap? {
+        return runCatching {
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    if (renderer.pageCount <= 0) return@use null
+                    renderer.openPage(0).use { page ->
+                        val maxDim = 1600f
+                        val scale = minOf(maxDim / page.width.coerceAtLeast(1), maxDim / page.height.coerceAtLeast(1), 2f)
+                        val width = (page.width * scale).toInt().coerceAtLeast(1)
+                        val height = (page.height * scale).toInt().coerceAtLeast(1)
+                        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                        Canvas(bmp).drawColor(Color.WHITE)
+                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        bmp
+                    }
+                }
+            }
+        }.getOrNull()
     }
 
     private fun decodeScaledBitmap(bytes: ByteArray): Bitmap? {
